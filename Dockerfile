@@ -9,7 +9,6 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     HOME=/tmp \
     SMC_PROFILE=service \
     SMC_RUNTIME_DIR=/var/lib/smc-runtime \
-    SMC_HOST=0.0.0.0 \
     SMC_PORT=8080 \
     JSOC_EMAIL=""
 
@@ -23,7 +22,7 @@ COPY schemas ./schemas
 COPY tools ./tools
 
 RUN pip install --no-cache-dir --upgrade pip && \
-    pip install --no-cache-dir ".[plotting,async,service]" && \
+    pip install --no-cache-dir -e ".[plotting,async,service]" && \
     useradd --create-home --uid 10001 smc && \
     mkdir -p /var/lib/smc-runtime/private /var/lib/smc-runtime/published /tmp/matplotlib /tmp/cache && \
     chown -R smc:smc /app /var/lib/smc-runtime /tmp/matplotlib /tmp/cache && \
@@ -33,4 +32,4 @@ USER smc
 
 EXPOSE 8080
 
-CMD ["python", "-m", "solar_mission_control", "--no-psp", "--no-lyra", "serve", "--with-worker", "--interval", "300", "--science-interval", "1800"]
+CMD ["python", "-m", "solar_mission_control", "--no-psp", "--no-lyra", "serve", "--host", "0.0.0.0", "--with-worker", "--interval", "300", "--science-interval", "1800"]

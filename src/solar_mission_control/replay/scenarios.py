@@ -32,8 +32,9 @@ from solar_mission_control.storage.telemetry_repository import TelemetryReposito
 
 def _scenarios_dir() -> Path:
     here = Path(__file__).resolve()
-    for parent in here.parents:
-        cand = parent / "scenarios"
+    candidates = [parent / "scenarios" for parent in here.parents]
+    candidates.extend([Path.cwd() / "scenarios", Path("/app/scenarios")])
+    for cand in candidates:
         if cand.is_dir():
             return cand
     raise ReplayError("Could not locate scenarios/ directory")

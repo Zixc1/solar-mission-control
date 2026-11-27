@@ -14,10 +14,11 @@ from solar_mission_control.storage.database import Database
 
 
 def _default_migrations_dir() -> Path:
-    # Locate repo-root migrations/ relative to src/solar_mission_control/storage/migration_runner.py
+    # Locate migrations/ relative to module tree, cwd, or /app container root
     here = Path(__file__).resolve()
-    for parent in here.parents:
-        candidate = parent / "migrations"
+    candidates = [parent / "migrations" for parent in here.parents]
+    candidates.extend([Path.cwd() / "migrations", Path("/app/migrations")])
+    for candidate in candidates:
         if (candidate / "manifest.json").is_file():
             return candidate
     raise MigrationError("Could not locate migrations/manifest.json")
