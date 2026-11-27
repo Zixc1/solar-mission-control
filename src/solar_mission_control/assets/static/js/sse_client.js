@@ -26,6 +26,7 @@
       try {
         const data = JSON.parse(ev.data || "{}");
         if (genEl && data.published_at) genEl.textContent = data.published_at;
+        window.dispatchEvent(new CustomEvent("smc-snapshot-published", { detail: data }));
       } catch (_) {}
     });
     es.addEventListener("heartbeat", function () {

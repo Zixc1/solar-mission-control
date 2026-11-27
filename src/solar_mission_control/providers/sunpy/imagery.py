@@ -23,7 +23,24 @@ _IMAGERY_CATALOG: Tuple[Dict[str, Any], ...] = (
         "category": "sdo",
         "sunpy_kind": "aia",
         "wavelength": 193,
-        "quicklook_urls": ["https://sdo.gsfc.nasa.gov/assets/img/latest/latest_1024_0193.jpg"],
+        "quicklook_urls": [
+            "https://sdo.gsfc.nasa.gov/assets/img/latest/latest_1024_0193.jpg",
+            "https://sdo.gsfc.nasa.gov/assets/img/latest/latest_512_0193.jpg",
+            "https://sdo.gsfc.nasa.gov/assets/img/latest/latest_2048_0193.jpg",
+        ],
+    },
+    {
+        "key": "sdo_aia_171",
+        "title": "SDO/AIA 171 A (Quiet Corona & Loops)",
+        "caption": "Fe IX (~0.6 MK) quiet coronal magnetic loops and active-region arches.",
+        "category": "sdo",
+        "sunpy_kind": "aia",
+        "wavelength": 171,
+        "quicklook_urls": [
+            "https://sdo.gsfc.nasa.gov/assets/img/latest/latest_1024_0171.jpg",
+            "https://sdo.gsfc.nasa.gov/assets/img/latest/latest_512_0171.jpg",
+            "https://sdo.gsfc.nasa.gov/assets/img/latest/latest_2048_0171.jpg",
+        ],
     },
     {
         "key": "sdo_aia_304",
@@ -32,7 +49,11 @@ _IMAGERY_CATALOG: Tuple[Dict[str, Any], ...] = (
         "category": "sdo",
         "sunpy_kind": "aia",
         "wavelength": 304,
-        "quicklook_urls": ["https://sdo.gsfc.nasa.gov/assets/img/latest/latest_1024_0304.jpg"],
+        "quicklook_urls": [
+            "https://sdo.gsfc.nasa.gov/assets/img/latest/latest_1024_0304.jpg",
+            "https://sdo.gsfc.nasa.gov/assets/img/latest/latest_512_0304.jpg",
+            "https://sdo.gsfc.nasa.gov/assets/img/latest/latest_2048_0304.jpg",
+        ],
     },
     {
         "key": "sdo_aia_131",
@@ -41,7 +62,11 @@ _IMAGERY_CATALOG: Tuple[Dict[str, Any], ...] = (
         "category": "sdo",
         "sunpy_kind": "aia",
         "wavelength": 131,
-        "quicklook_urls": ["https://sdo.gsfc.nasa.gov/assets/img/latest/latest_1024_0131.jpg"],
+        "quicklook_urls": [
+            "https://sdo.gsfc.nasa.gov/assets/img/latest/latest_1024_0131.jpg",
+            "https://sdo.gsfc.nasa.gov/assets/img/latest/latest_512_0131.jpg",
+            "https://sdo.gsfc.nasa.gov/assets/img/latest/latest_2048_0131.jpg",
+        ],
     },
     {
         "key": "sdo_hmi_magnetogram",
@@ -51,6 +76,8 @@ _IMAGERY_CATALOG: Tuple[Dict[str, Any], ...] = (
         "sunpy_kind": "hmi_mag",
         "quicklook_urls": [
             "https://sdo.gsfc.nasa.gov/assets/img/latest/latest_1024_HMIBC.jpg",
+            "https://sdo.gsfc.nasa.gov/assets/img/latest/latest_512_HMIBC.jpg",
+            "https://sdo.gsfc.nasa.gov/assets/img/latest/latest_1024_HMIB.jpg",
             "https://soho.nascom.nasa.gov/data/realtime/hmi_mag/512/latest.jpg",
         ],
     },
@@ -62,6 +89,8 @@ _IMAGERY_CATALOG: Tuple[Dict[str, Any], ...] = (
         "sunpy_kind": "hmi_cont",
         "quicklook_urls": [
             "https://sdo.gsfc.nasa.gov/assets/img/latest/latest_1024_HMIIC.jpg",
+            "https://sdo.gsfc.nasa.gov/assets/img/latest/latest_512_HMIIC.jpg",
+            "https://sdo.gsfc.nasa.gov/assets/img/latest/latest_1024_HMII.jpg",
             "https://soho.nascom.nasa.gov/data/realtime/hmi_igr/512/latest.jpg",
         ],
     },
@@ -72,6 +101,7 @@ _IMAGERY_CATALOG: Tuple[Dict[str, Any], ...] = (
         "category": "lasco",
         "sunpy_kind": "lasco_c2",
         "quicklook_urls": [
+            "https://soho.nascom.nasa.gov/data/realtime/c2/1024/latest.jpg",
             "https://soho.nascom.nasa.gov/data/realtime/c2/512/latest.jpg",
             "https://services.swpc.noaa.gov/images/animations/lasco-c2/latest.jpg",
         ],
@@ -83,6 +113,7 @@ _IMAGERY_CATALOG: Tuple[Dict[str, Any], ...] = (
         "category": "lasco",
         "sunpy_kind": "lasco_c3",
         "quicklook_urls": [
+            "https://soho.nascom.nasa.gov/data/realtime/c3/1024/latest.jpg",
             "https://soho.nascom.nasa.gov/data/realtime/c3/512/latest.jpg",
             "https://services.swpc.noaa.gov/images/animations/lasco-c3/latest.jpg",
         ],
@@ -500,6 +531,7 @@ def acquire_solar_imagery(
         "network_enabled": bool(network_enabled),
         "jsoc_email_configured": bool(jsoc_email.strip()),
         "fits_rendered_count": 0,
+        "sdo_fallback_count": 0,
         "quicklook_count": 0,
         "failed_count": 0,
         "items": [],
@@ -534,6 +566,7 @@ def acquire_solar_imagery(
         method = ""
         dest_file: Optional[Path] = None
         err_msg: Optional[str] = None
+        sunpy_err: Optional[str] = None
         src_dims: Optional[str] = None
         fin_dims: Optional[str] = None
         fill_pct: Optional[float] = None
@@ -552,17 +585,26 @@ def acquire_solar_imagery(
                     )
                     obs_time, fido_src, fido_err = fut.result(timeout=fido_timeout_seconds)
                 if png_target.is_file() and fido_src:
-                    plate_ok = True
-                    source_label = fido_src
-                    method = "sunpy_fido_fits"
-                    dest_file = png_target
-                    pre = _image_metrics(png_target)
-                    _crop_science_content(png_target)
-                    post = _image_metrics(png_target)
-                    src_dims = f"{pre['width']} x {pre['height']}" if pre.get("width") else None
-                    fin_dims = f"{post['width']} x {post['height']}" if post.get("width") else src_dims
-                    fill_pct = post.get("science_fill_percent", pre.get("science_fill_percent"))
-                    status["fits_rendered_count"] += 1
+                    if png_target.stat().st_size < 2048:
+                        png_target.unlink(missing_ok=True)
+                        err_msg = "SunPy FITS render produced undersized/corrupt image"
+                    else:
+                        pre = _image_metrics(png_target)
+                        pre_fill = pre.get("science_fill_percent")
+                        if pre_fill is not None and float(pre_fill) < 0.5:
+                            png_target.unlink(missing_ok=True)
+                            err_msg = "SunPy FITS render produced blank image"
+                        else:
+                            plate_ok = True
+                            source_label = fido_src
+                            method = "sunpy_fido_fits"
+                            dest_file = png_target
+                            _crop_science_content(png_target)
+                            post = _image_metrics(png_target)
+                            src_dims = f"{pre['width']} x {pre['height']}" if pre.get("width") else None
+                            fin_dims = f"{post['width']} x {post['height']}" if post.get("width") else src_dims
+                            fill_pct = post.get("science_fill_percent", pre_fill)
+                            status["fits_rendered_count"] += 1
                 else:
                     err_msg = fido_err or "Fido returned no output"
             except concurrent.futures.TimeoutError:
@@ -570,9 +612,12 @@ def acquire_solar_imagery(
             except Exception as exc:
                 err_msg = f"{type(exc).__name__}: {exc}"
             if not plate_ok:
-                logger.info("SunPy FITS unavailable for %s (%s); trying quicklook fallback", key, err_msg)
+                sunpy_err = err_msg or env_info.get("error") or "SunPy FITS unavailable"
+                logger.info("SunPy FITS unavailable for %s (%s); trying direct/quicklook fallback", key, sunpy_err)
+        elif entry["sunpy_kind"] != "quicklook":
+            sunpy_err = env_info.get("error") or ("SunPy disabled" if not enable_sunpy else "SunPy environment unavailable")
 
-        # 2. Fall back to official observatory quicklook imagery with bounded download
+        # 2. Fall back to NASA SDO Direct / official observatory quicklook imagery
         if not plate_ok:
             for url in entry.get("quicklook_urls", []):
                 jpg_target = out_dir / f"{key}.jpg"
@@ -586,8 +631,25 @@ def acquire_solar_imagery(
                 if dl.ok and dl.path is not None and dl.path.is_file():
                     plate_ok = True
                     obs_time = dl.observation_time_utc or datetime.now(timezone.utc).isoformat()
-                    source_label = "Official Observatory Quicklook"
-                    method = "quicklook_fallback" if entry["sunpy_kind"] != "quicklook" else "quicklook"
+                    if entry["category"] == "sdo":
+                        if sunpy_err or not env_info["sunpy_available"]:
+                            source_label = "NASA SDO Direct (SunPy Fallback)"
+                        else:
+                            source_label = "NASA SDO Direct"
+                        method = "sdo_direct_fallback" if (use_fido or enable_sunpy) else "sdo_direct"
+                        status["sdo_fallback_count"] += 1
+                    elif entry["category"] == "lasco":
+                        source_label = "SOHO/LASCO Official Quicklook"
+                        method = "quicklook_fallback" if entry["sunpy_kind"] != "quicklook" else "quicklook"
+                    elif entry["category"] == "stereo":
+                        source_label = "STEREO-A Beacon Quicklook"
+                        method = "quicklook"
+                    elif entry["category"] in ("aurora", "synoptic"):
+                        source_label = "NOAA SWPC Official Quicklook"
+                        method = "quicklook"
+                    else:
+                        source_label = "Official Observatory Quicklook"
+                        method = "quicklook_fallback" if entry["sunpy_kind"] != "quicklook" else "quicklook"
                     dest_file = dl.path
                     pre = _image_metrics(dl.path)
                     if key.startswith(("sdo_", "lasco_", "stereo_")):
@@ -601,6 +663,7 @@ def acquire_solar_imagery(
                     break
                 err_msg = dl.error or err_msg
 
+        fallback_reason = sunpy_err if method == "sdo_direct_fallback" else None
         if plate_ok and dest_file is not None:
             acquired.append({
                 "key": key,
@@ -615,13 +678,14 @@ def acquire_solar_imagery(
                 "source_dimensions": src_dims,
                 "final_dimensions": fin_dims,
                 "science_fill_percent": fill_pct,
+                "fallback_reason": fallback_reason,
             })
         else:
             status["failed_count"] += 1
             status["unavailable"].append({
                 "key": key,
                 "title": title,
-                "reason": err_msg or "Observatory image unavailable",
+                "reason": err_msg or sunpy_err or "Observatory image unavailable",
             })
 
         status["items"].append({
@@ -632,7 +696,8 @@ def acquire_solar_imagery(
             "source": source_label or "Unavailable",
             "observation_time_utc": obs_time,
             "ok": plate_ok,
-            "error": None if plate_ok else err_msg,
+            "fallback_reason": fallback_reason,
+            "error": None if plate_ok else (err_msg or sunpy_err),
         })
 
     return acquired, status

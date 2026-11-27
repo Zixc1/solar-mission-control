@@ -143,3 +143,74 @@ class TestReportConsistency(unittest.TestCase):
         )
         self.assertIn("<strong>SunPy Engine:</strong> v7.1.2", ready_html)
         self.assertNotIn("Status:", ready_html)
+
+    def test_modernized_ui_widescreen_help_live_monitor_and_csp_hygiene(self) -> None:
+        import re
+        from solar_mission_control.reporting.plate_registry import PlateRecord
+
+        now = datetime(2026, 5, 10, 12, 0, tzinfo=timezone.utc)
+        cfg = AppConfig()
+        meas = build_measurements(
+            xray=[XRayData(now - timedelta(minutes=2), 1e-7, 2.0e-6, retrieved_at=now.isoformat())],
+            protons=[ProtonData(now - timedelta(minutes=2), 0.5, 0.1, 0.05, retrieved_at=now.isoformat())],
+            solar_wind=[SolarWindData(now - timedelta(minutes=2), 510.0, 5.0, 1e5, -6.0, 8.0, source="DSCOVR", active=True, retrieved_at=now.isoformat())],
+            kp=[KpObservation(now - timedelta(hours=1), 4.0, retrieved_at=now.isoformat())],
+            dst=[DstObservation(now - timedelta(minutes=10), -25.0, retrieved_at=now.isoformat())],
+            risk_cfg=cfg.risk,
+            reference_time=now,
+        )
+        qual = assess_data_quality(meas, cfg.risk.required_components, donki_status="AVAILABLE")
+        risk, outlook = RiskEngine(cfg.risk).assess(meas)
+        snap = build_report_snapshot(
+            run_id="run-modern",
+            config=cfg,
+            measurements=meas,
+            quality=qual,
+            risk=risk,
+            outlook=outlook,
+            timeline=[
+                {"timestamp": (now - timedelta(hours=2)).isoformat(), "overall_risk": 14.0, "components": {"xray": 10.0}, "kind": "historical"},
+                {"timestamp": now.isoformat(), "overall_risk": 18.0, "components": {"xray": 12.0}, "kind": "historical"},
+            ],
+        )
+        plate = PlateRecord(
+            key="risk_timeline",
+            title="Historical & Forecast Risk Timeline",
+            relative_path="figures/risk_timeline.png",
+            observation_time_utc=now.isoformat(),
+            category="figure",
+            plate_number=1,
+            section="forecast",
+        )
+        htm = render_html_dashboard(snap, plates=[plate], asset_prefix="./", static_mode=True)
+        for token in (
+            'id="widescreen-toggle"',
+            'id="fullscreen-toggle"',
+            'class="help-icon-btn"',
+            'data-help-key="risk_monitor"',
+            'data-help-key="imagery"',
+            'id="help-tooltip"',
+            'id="help-modal"',
+            'id="alerts-feed-panel"',
+            'id="live-utc-clock"',
+            'id="live-risk-sparkline"',
+            'data-interactive-chart="risk_timeline"',
+            'id="smc-chart-data"',
+            "./static/js/interactive_charts.js",
+            "./static/js/help_system.js",
+            "./static/js/live_monitor.js",
+        ):
+            self.assertIn(token, htm)
+
+        # Ensure embedded smc-chart-data JSON parses cleanly
+        m_chart = re.search(r'<script id="smc-chart-data" type="application/json">(.*?)</script>', htm, re.DOTALL)
+        self.assertIsNotNone(m_chart)
+        parsed = json.loads(m_chart.group(1))
+        self.assertIn("risk_timeline", parsed)
+
+        # Strict CSP hygiene: no inline executable <script> and no inline on* handlers
+        for script_open in re.findall(r"<script\b[^>]*>", htm, flags=re.IGNORECASE):
+            if 'type="application/json"' in script_open:
+                continue
+            self.assertIn("src=", script_open)
+        self.assertIsNone(re.search(r"\son[a-z]+\s*=", htm, flags=re.IGNORECASE))

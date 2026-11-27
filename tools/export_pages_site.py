@@ -157,6 +157,9 @@ def export_pages_site(published_dir: str | Path, out_dir: str | Path) -> Path:
     data_dir = out_root / "data"
     data_dir.mkdir(parents=True, exist_ok=True)
     conds = snapshot.get("conditions") or {}
+    raw_diag = snapshot.get("diagnostics") or {}
+    extra = raw_diag.get("conditions_extra") or {}
+    evs = snapshot.get("events") or {}
     dashboard_data = json_safe_value({
         "schema_version": snapshot.get("schema_version", "6.0"),
         "generated_at": snapshot.get("generated_at"),
@@ -167,8 +170,17 @@ def export_pages_site(published_dir: str | Path, out_dir: str | Path) -> Path:
         "l1_validation": snapshot.get("l1_validation"),
         "nowcast": snapshot.get("nowcast"),
         "diagnostics": {
-            k: v for k, v in (snapshot.get("diagnostics") or {}).items()
-            if k != "conditions_extra"
+            k: v for k, v in raw_diag.items()
+            if k not in ("conditions_extra", "chart_series")
+        },
+        "live_summary": {
+            "r_scale": extra.get("r_scale"),
+            "s_scale": extra.get("s_scale"),
+            "g_scale": extra.get("g_scale"),
+            "xray_class": extra.get("xray_class"),
+            "active_alerts_count": (extra.get("swpc_alerts") or {}).get("active_count", 0),
+            "flare_count": len(evs.get("flares") or []),
+            "cme_count": len(evs.get("cmes") or []),
         },
         "data_quality": snapshot.get("data_quality"),
     })

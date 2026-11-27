@@ -13,51 +13,60 @@
 <body class="theme-dark" data-static-mode="{static_mode}" data-generated="{generated_at}">
   <a class="skip-link" href="#main-content">Skip to main content</a>
   <header class="topbar site-header" role="banner">
-    <div class="brand">
-      <h1>Solar Mission Control 6.0</h1>
-      <span class="subtitle">Reproducible Space Weather Operations | Run <code>{run_id}</code></span>
-    </div>
-    <div class="live-status" aria-label="Live telemetry stream and actions">
-      <span id="sse-connection-badge" class="badge status-disconnected" role="status">Stream: Connecting</span>
-      <span class="meta-item">Last Event: <time id="meta-last-event">None</time></span>
-      <span class="meta-item">Snapshot: <time id="meta-generated-at">{generated_at}</time></span>
-      <span class="meta-item">Forecast Issued: <time id="meta-forecast-issued">{forecast_issued_at}</time></span>
-      {header_download_btn}
-      <button id="theme-toggle" type="button" class="btn-pill" aria-label="Toggle color theme">Light theme</button>
-      <button id="refresh-now" type="button" class="btn-pill" aria-label="Check for updated report">Check for update</button>
-      <div class="risk-pill status-{risk_class}">{risk_level} &nbsp; {risk_score_display}</div>
+    <div class="topbar-row">
+      <div class="brand">
+        <h1>Solar Mission Control 6.0</h1>
+        <span class="subtitle">Reproducible Space Weather Operations | Run <code>{run_id}</code></span>
+      </div>
+      <div class="live-status" aria-label="Live telemetry stream and display actions">
+        <span id="sse-connection-badge" class="badge status-disconnected" role="status">Stream: Connecting</span>
+        <span class="meta-item">Last Event: <time id="meta-last-event">None</time></span>
+        <span class="meta-item">Snapshot: <time id="meta-generated-at">{generated_at}</time></span>
+        <span class="meta-item">Forecast Issued: <time id="meta-forecast-issued">{forecast_issued_at}</time></span>
+        {header_download_btn}
+        <button id="widescreen-toggle" type="button" class="btn-pill" aria-pressed="false" aria-label="Toggle wide screen monitor layout" title="Expand layout for widescreen monitors (Shortcut: W)">
+          <svg class="btn-icon" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="2" y="4" width="20" height="14" rx="2"/><path d="M8 21h8M12 18v3"/></svg>
+          <span class="btn-label">Wide Screen</span>
+        </button>
+        <button id="fullscreen-toggle" type="button" class="btn-pill" aria-pressed="false" aria-label="Toggle fullscreen monitor view">Fullscreen</button>
+        <button id="theme-toggle" type="button" class="btn-pill" aria-label="Toggle color theme">Light theme</button>
+        <button id="refresh-now" type="button" class="btn-pill" aria-label="Check for updated report">Check for update</button>
+        <div class="risk-pill status-{risk_class}">{risk_level} &nbsp; {risk_score_display}</div>
+      </div>
     </div>
     <div id="report-age" class="age-banner" role="status" aria-live="polite">Snapshot timestamp: {generated_at}</div>
   </header>
 
   <nav class="nav-shell" aria-label="Report sections">
     <div class="nav-inner">
-      <a href="#risk-hero">Overview</a>
-      <a href="#observed-conditions">Current conditions</a>
-      <a href="#forecast-outlook">Forecast &amp; Nowcast</a>
+      <a href="#risk-hero">Live Risk Monitor</a>
+      <a href="#alerts-feed-panel">Alerts &amp; Feed</a>
+      <a href="#observed-conditions">Conditions</a>
+      <a href="#forecast-outlook">Forecast &amp; Curves</a>
       <a href="#experimental-diagnostics">Diagnostics</a>
-      <a href="#solar-wind-section">Solar wind</a>
+      <a href="#solar-wind-section">Solar Wind</a>
       <a href="#events-section">Flares &amp; CMEs</a>
-      <a href="#imagery-section">Solar imagery</a>
-      <a href="#health-section">Data health</a>
-      <a href="#full-report-section">Full report</a>
-      <a href="#main-content">Back to top</a>
+      <a href="#imagery-section">SDO &amp; SunPy</a>
+      <a href="#health-section">Data Health</a>
+      <a href="#full-report-section">Full Report</a>
+      <a href="#main-content">Top</a>
     </div>
   </nav>
 
   <main id="main-content" class="wrap" role="main">
     {quality_banner}
 
-    <div class="telemetry-wrap">
-      <div class="status-strip" aria-label="Live telemetry ribbon">
-        <div class="status-item status-{risk_class}"><span>Mission risk</span><strong>{risk_level} {risk_score_display}</strong></div>
-        <div class="status-item"><span>Planetary Kp</span><strong>{ribbon_kp}</strong></div>
-        <div class="status-item"><span>Solar wind</span><strong>{ribbon_speed}</strong></div>
-        <div class="status-item"><span>IMF Bz</span><strong>{ribbon_bz}</strong></div>
-        <div class="status-item"><span>X-ray class</span><strong>{ribbon_xray}</strong></div>
-        <div class="status-item"><span>Generated</span><strong>{ribbon_time}</strong></div>
+    <section id="kpi-overview" class="panel kpi-shell" aria-label="Live telemetry ribbon">
+      <div class="section-head compact-head">
+        <div class="head-title-row">
+          <h2>Live Space Weather Telemetry</h2>
+          {help_kpi_ribbon}
+        </div>
+        <p>GOES, DSCOVR/ACE L1, Planetary Kp &amp; Kyoto Dst operational overview</p>
       </div>
-    </div>
+      <div class="kpi-grid">{kpi_ribbon_html}</div>
+      {forecast_quick_strip_html}
+    </section>
 
     <section id="recent-runs-section" class="panel" hidden aria-labelledby="recent-runs-title">
       <div class="section-head">
@@ -67,37 +76,59 @@
       <div id="recent-runs-grid" class="executive-grid"></div>
     </section>
 
-    <section id="risk-hero" class="panel risk-hero status-{risk_class}" aria-labelledby="risk-heading">
-      <div class="section-head">
-        <h2 id="risk-heading">Operational Risk Assessment</h2>
-        <p>What is happening now and what matters next</p>
-      </div>
-      <div class="hero-grid">
-        <div class="risk-gauge">
-          <div class="gauge-ring" style="--score:{risk_gauge_score}">
-            <div class="gauge-copy">
-              <b>{risk_gauge_text}</b>
-              <span>{risk_level}</span>
+    <div class="command-deck">
+      <section id="risk-hero" class="panel risk-hero status-{risk_class}" aria-labelledby="risk-heading">
+        <div class="section-head">
+          <div class="head-title-row">
+            <h2 id="risk-heading">Live Operational Risk Monitor</h2>
+            {help_risk_monitor}
+          </div>
+          <p>Composite hazard gauge, NOAA R/S/G scales &amp; live 24h trace</p>
+        </div>
+        <div class="hero-grid">
+          <div class="risk-gauge">
+            <div class="gauge-ring" style="--score:{risk_gauge_score}">
+              <div class="gauge-copy">
+                <b>{risk_gauge_text}</b>
+                <span>{risk_level}</span>
+              </div>
+            </div>
+            <div class="risk-readout">
+              <span class="risk-level">{risk_level}</span>
+              <span class="risk-score">{risk_score_display}</span>
             </div>
           </div>
-          <div class="risk-readout">
-            <span class="risk-level">{risk_level}</span>
-            <span class="risk-score">{risk_score_display}</span>
+          <div class="live-monitor-stack">
+            {live_monitor_body}
           </div>
         </div>
-        <div class="executive-grid">
+        <div class="executive-grid hero-exec-grid">
           {executive_cards}
         </div>
-      </div>
-      <p class="risk-notes">{risk_concerns}</p>
-      {threats_html}
-    </section>
+        <p class="risk-notes">{risk_concerns}</p>
+        {threats_html}
+      </section>
+
+      <aside id="alerts-feed-panel" class="panel alerts-feed-panel" aria-labelledby="feed-heading">
+        <div class="section-head">
+          <div class="head-title-row">
+            <h2 id="feed-heading">Alerts &amp; Event Feed</h2>
+            {help_alerts_feed}
+          </div>
+          <p>Categorized flares, CMEs, radio bursts &amp; SWPC advisories</p>
+        </div>
+        {alerts_feed_html}
+      </aside>
+    </div>
 
     {provenance_panel}
 
     <section id="observed-conditions" class="panel" aria-labelledby="obs-heading">
       <div class="section-head">
-        <h2 id="obs-heading">1. Observed Conditions</h2>
+        <div class="head-title-row">
+          <h2 id="obs-heading">1. Observed Conditions</h2>
+          {help_observed}
+        </div>
         <p>Observed values with NOAA R/S/G scale, source, timestamp &amp; provenance</p>
       </div>
       <div class="cards-grid">{condition_cards}</div>
@@ -105,8 +136,11 @@
 
     <section id="forecast-outlook" class="panel" aria-labelledby="fc-heading">
       <div class="section-head">
-        <h2 id="fc-heading">2. Forecast Outlook &amp; Operational Nowcast</h2>
-        <p>Live 24h L1 stream, 1-6h geomagnetic nowcast, interactive timeline &amp; 48h forecast plots</p>
+        <div class="head-title-row">
+          <h2 id="fc-heading">2. Forecast Outlook &amp; Operational Nowcast</h2>
+          {help_forecast}
+        </div>
+        <p>Interactive hover curves (drag to zoom), 24h L1 stream, 1-6h Dst nowcast &amp; 48h timeline</p>
       </div>
       <div class="forecast-grid">{forecast_section}</div>
       {live_chart_block}
@@ -116,7 +150,10 @@
 
     <section id="experimental-diagnostics" class="panel" aria-labelledby="exp-heading">
       <div class="section-head">
-        <h2 id="exp-heading">3. Experimental Diagnostics &amp; Science Context</h2>
+        <div class="head-title-row">
+          <h2 id="exp-heading">3. Experimental Diagnostics &amp; Science Context</h2>
+          {help_diagnostics}
+        </div>
         <p>Coupling physics, shock screening, L1 sensitivity, storm analogs &amp; 9-system impact matrix</p>
       </div>
       <p class="disclaimer">Experimental diagnostics (ensemble spread = member disagreement, L1 sensitivity, and optional PSP/SunPy science context) do not alter operational risk weights.</p>
@@ -125,8 +162,11 @@
 
     <section id="solar-wind-section" class="panel" aria-labelledby="sw-heading">
       <div class="section-head">
-        <h2 id="sw-heading">L1 Solar Wind Fleet &amp; Coupling Stack</h2>
-        <p>Multi-spacecraft cross-validation and 5-panel L1 telemetry</p>
+        <div class="head-title-row">
+          <h2 id="sw-heading">L1 Solar Wind Fleet &amp; Coupling Stack</h2>
+          {help_solar_wind}
+        </div>
+        <p>Multi-spacecraft cross-validation and synchronized 5-panel interactive L1 stack</p>
       </div>
       {l1_fleet_table}
       <div class="plates-grid">{solar_wind_plates_section}</div>
@@ -134,7 +174,10 @@
 
     <section id="events-section" class="panel" aria-labelledby="ev-heading">
       <div class="section-head">
-        <h2 id="ev-heading">4. Recent Solar Events, Active Regions &amp; CMEs (NASA DONKI)</h2>
+        <div class="head-title-row">
+          <h2 id="ev-heading">4. Recent Solar Events, Active Regions &amp; CMEs (NASA DONKI)</h2>
+          {help_events}
+        </div>
         <p>72h flares, extended DONKI catalogue, STEREO-A 3D CME arrival windows &amp; solar-cycle context</p>
       </div>
       {events_section}
@@ -143,7 +186,10 @@
 
     <section id="incidents-section" class="panel" aria-labelledby="inc-heading">
       <div class="section-head">
-        <h2 id="inc-heading">Active Alert Incidents &amp; SWPC Advisories</h2>
+        <div class="head-title-row">
+          <h2 id="inc-heading">Active Alert Incidents &amp; SWPC Advisories</h2>
+          {help_incidents}
+        </div>
         <p>Operational incident state and live NOAA SWPC warnings/watches</p>
       </div>
       <div class="cards-grid">{incident_cards}</div>
@@ -152,15 +198,21 @@
 
     <section id="imagery-section" class="panel" aria-labelledby="img-heading">
       <div class="section-head">
-        <h2 id="img-heading">5. Solar Disc, Corona &amp; SunPy Observatory Imagery</h2>
-        <p>Science plates with observation time, technical metadata, downloads &amp; fullscreen lightbox</p>
+        <div class="head-title-row">
+          <h2 id="img-heading">5. Solar Disc, Corona &amp; SunPy Observatory Imagery</h2>
+          {help_imagery}
+        </div>
+        <p>SunPy VSO/JSOC FITS with automatic NASA SDO Direct fallback, metadata &amp; fullscreen lightbox</p>
       </div>
       {imagery_section}
     </section>
 
     <section id="health-section" class="panel" aria-labelledby="health-heading">
       <div class="section-head">
-        <h2 id="health-heading">6. Data Freshness &amp; Availability</h2>
+        <div class="head-title-row">
+          <h2 id="health-heading">6. Data Freshness &amp; Availability</h2>
+          {help_health}
+        </div>
         <p>Unavailable inputs are never coerced to zero</p>
       </div>
       {health_table_section}
@@ -170,12 +222,34 @@
 
     <section id="full-report-section" class="panel" aria-labelledby="rep-heading">
       <div class="section-head">
-        <h2 id="rep-heading">7. Full Operational Text Report</h2>
+        <div class="head-title-row">
+          <h2 id="rep-heading">7. Full Operational Text Report</h2>
+          {help_full_report}
+        </div>
         <p>Complete 14-section report, methodology, recommendations &amp; disclaimer</p>
       </div>
       {text_report_section}
     </section>
   </main>
+
+  <div id="help-tooltip" class="help-tooltip" role="tooltip" hidden>
+    <strong id="help-tooltip-title"></strong>
+    <p id="help-tooltip-brief"></p>
+    <span class="help-tooltip-hint">Click ? for detailed scientific explanation</span>
+  </div>
+
+  <div id="help-modal" class="modal help-modal" role="dialog" aria-modal="true" aria-hidden="true" aria-labelledby="help-modal-title">
+    <div class="modal-panel help-modal-panel">
+      <div class="modal-bar">
+        <div>
+          <strong id="help-modal-title"></strong>
+          <div id="help-modal-subtitle" class="meta-item"></div>
+        </div>
+        <button id="help-modal-close" type="button" class="btn-secondary">Close</button>
+      </div>
+      <div id="help-modal-body" class="help-modal-body"></div>
+    </div>
+  </div>
 
   <div id="image-modal" class="modal" role="dialog" aria-modal="true" aria-hidden="true" aria-labelledby="modal-title">
     <div class="modal-panel">
@@ -194,10 +268,14 @@
     <p><strong>Solar Mission Control 6.0</strong> | Run ID: <code>{run_id}</code> | Author: Ahmed.A.E (<a href="mailto:ahmed.abdo@science.tanta.edu.eg">ahmed.abdo@science.tanta.edu.eg</a>) | Always verify critical decisions with official NOAA SWPC / NASA CCMC advisories.</p>
   </footer>
   <script id="smc-static-telemetry" type="application/json">{static_telemetry_json}</script>
+  <script id="smc-chart-data" type="application/json">{chart_data_json}</script>
   <script src="{asset_prefix}static/js/sse_client.js" defer></script>
   <script src="{asset_prefix}static/js/provenance.js" defer></script>
   <script src="{asset_prefix}static/js/theme.js" defer></script>
   <script src="{asset_prefix}static/js/telemetry_chart.js" defer></script>
+  <script src="{asset_prefix}static/js/interactive_charts.js" defer></script>
+  <script src="{asset_prefix}static/js/help_system.js" defer></script>
+  <script src="{asset_prefix}static/js/live_monitor.js" defer></script>
   <script src="{asset_prefix}static/js/downloads.js" defer></script>
   <script src="{asset_prefix}static/js/dashboard.js" defer></script>
 </body>

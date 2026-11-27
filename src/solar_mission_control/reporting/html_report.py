@@ -5,11 +5,12 @@ from __future__ import annotations
 import html
 import json
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Sequence
+from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from solar_mission_control.domain.incidents import AlertIncident
 from solar_mission_control.domain.snapshots import ReportSnapshot, unfreeze_value
 from solar_mission_control.processing.finite_numbers import is_finite_number
+from solar_mission_control.processing.timestamps import parse_utc_timestamp
 from solar_mission_control.reporting.formatting import format_number, format_percent
 from solar_mission_control.reporting.plate_registry import PlateRecord
 from solar_mission_control.reporting.sections import (
@@ -34,15 +35,55 @@ def _esc(val: Any) -> str:
     return html.escape("" if val is None else str(val), quote=True)
 
 
-def _render_plate_card(p: PlateRecord, idx: int = 1) -> str:
+def _help_btn(key: str, label: str) -> str:
+    k_esc = _esc(key)
+    lbl_esc = _esc(f"Help for {label}")
+    return (
+        f'<button type="button" class="help-icon-btn" data-help-key="{k_esc}" '
+        f'aria-label="{lbl_esc}" aria-haspopup="dialog" title="Hover for quick summary, click for scientific details">?</button>'
+    )
+
+
+def _scale_severity_class(prefix: str, level: Any) -> str:
+    try:
+        n = int(level)
+    except (TypeError, ValueError):
+        return "scale-0"
+    if n >= 4:
+        return "scale-4"
+    if n >= 3:
+        return "scale-3"
+    if n >= 2:
+        return "scale-2"
+    if n >= 1:
+        return "scale-1"
+    return "scale-0"
+
+
+def _render_plate_card(p: PlateRecord, idx: int = 1, *, has_interactive: bool = False) -> str:
     obs = _esc(p.observation_time_utc or "N/A")
     src = _esc(p.source or "Operational Pipeline")
     cap_html = f'<p class="plate-caption">{_esc(p.caption)}</p>' if p.caption else ""
     cat = _esc(p.category or "figure")
+    key = _esc(p.key)
     src_path = _esc(p.relative_path)
     title = _esc(p.title)
     pnum = p.plate_number or idx
     fname = _esc(Path(str(p.relative_path)).name)
+
+    src_lower = str(p.source or "").lower()
+    if (p.category or "figure") == "figure":
+        badge_cls = "status-valid"
+        badge_txt = "INTERACTIVE" if has_interactive else "FIGURE"
+    elif "fits" in src_lower:
+        badge_cls = "status-valid"
+        badge_txt = f"{cat.upper()} FITS"
+    elif "fallback" in src_lower or "sdo direct" in src_lower:
+        badge_cls = "status-stale"
+        badge_txt = "SDO DIRECT"
+    else:
+        badge_cls = "status-valid"
+        badge_txt = cat.upper()
 
     dims_rows = ""
     if p.source_dimensions or p.final_dimensions or p.science_fill_percent is not None:
@@ -53,13 +94,37 @@ def _render_plate_card(p: PlateRecord, idx: int = 1) -> str:
             f"<dt>Science fill</dt><dd>{_esc(fill_str)}</dd>"
         )
 
-    controls = (
-        f'<div class="image-controls">'
-        f'<button type="button" class="image-action open-image" data-src="{src_path}" data-title="{title}" data-meta="Obs: {obs} | Source: {src}">Enlarge</button>'
-        f'<a class="image-action" href="{src_path}" download="{fname}">Download PNG</a>'
-        f'<button type="button" class="image-action copy-time" data-time="{obs}">Copy time</button>'
-        f'</div>'
-    )
+    if (p.category or "figure") == "figure" and has_interactive:
+        visual_body = (
+            f'<div class="interactive-chart-stage" data-interactive-chart="{key}"></div>'
+            f'<div class="static-png-wrap" hidden>'
+            f'<button type="button" class="image-btn open-image" data-src="{src_path}" data-title="{title}" data-meta="Obs: {obs} | Source: {src}" aria-label="Expand {title}">'
+            f'<img src="{src_path}" alt="{title}" loading="lazy"></button>'
+            f'</div>'
+        )
+        controls = (
+            f'<div class="image-controls">'
+            f'<button type="button" class="image-action chart-view-btn active" data-view="interactive">Interactive</button>'
+            f'<button type="button" class="image-action chart-view-btn" data-view="static">Static PNG</button>'
+            f'<button type="button" class="image-action chart-reset-zoom">Reset Zoom</button>'
+            f'<button type="button" class="image-action chart-export-csv">Export CSV</button>'
+            f'<button type="button" class="image-action open-image" data-src="{src_path}" data-title="{title}" data-meta="Obs: {obs} | Source: {src}">Enlarge PNG</button>'
+            f'<a class="image-action" href="{src_path}" download="{fname}">Download PNG</a>'
+            f'</div>'
+        )
+    else:
+        visual_body = (
+            f'<button type="button" class="image-btn open-image" data-src="{src_path}" data-title="{title}" data-meta="Obs: {obs} | Source: {src}" aria-label="Expand {title}">'
+            f'<img src="{src_path}" alt="{title}" loading="lazy"></button>'
+        )
+        controls = (
+            f'<div class="image-controls">'
+            f'<button type="button" class="image-action open-image" data-src="{src_path}" data-title="{title}" data-meta="Obs: {obs} | Source: {src}">Enlarge</button>'
+            f'<a class="image-action" href="{src_path}" download="{fname}">Download PNG</a>'
+            f'<button type="button" class="image-action copy-time" data-time="{obs}">Copy time</button>'
+            f'</div>'
+        )
+
     meta_details = (
         f"<details><summary>Show technical metadata</summary><dl class=\"meta-grid\">"
         f"<dt>Provider</dt><dd>{src}</dd>"
@@ -69,14 +134,396 @@ def _render_plate_card(p: PlateRecord, idx: int = 1) -> str:
         f"</dl></details>"
     )
     return (
-        f'<figure class="card plate-card" data-category="{cat}">'
+        f'<figure class="card plate-card" data-category="{cat}" data-title="{title}">'
         f'<figcaption><div class="plate-header"><div><span class="plate-num">PLATE {pnum}</span><strong>{title}</strong></div>'
-        f'<span class="badge status-valid">{cat.upper()}</span></div>'
+        f'<span class="badge {badge_cls}">{badge_txt}</span></div>'
         f'<div class="plate-meta">Obs: {obs} | Source: {src}</div></figcaption>'
-        f'<button type="button" class="image-btn open-image" data-src="{src_path}" data-title="{title}" data-meta="Obs: {obs} | Source: {src}" aria-label="Expand {title}">'
-        f'<img src="{src_path}" alt="{title}" loading="lazy"></button>'
+        f'{visual_body}'
         f"{cap_html}{controls}{meta_details}</figure>"
     )
+
+
+def _render_kpi_ribbon(
+    snap: Dict[str, Any],
+    diag: Dict[str, Any],
+    evs: Dict[str, Any],
+    fc: Dict[str, Any],
+    incidents: Sequence[AlertIncident],
+) -> Tuple[str, str]:
+    conds = snap.get("conditions") or {}
+    meas = conds.get("measurements") or {}
+    extra = diag.get("conditions_extra") or {}
+    sw = conds.get("solar_wind") or {}
+    gm = conds.get("geomagnetic") or {}
+
+    def _obs_meta(key: str) -> Tuple[str, str, str]:
+        m = meas.get(key) or {}
+        src = str(m.get("source") or "N/A")
+        obs = str(m.get("observation_time") or "Unavailable")
+        st = str(m.get("quality_status") or "UNAVAILABLE")
+        ts = obs[:19].replace("T", " ") + " UTC" if len(obs) >= 16 and "T" in obs else obs
+        return src, ts, st
+
+    # 1. X-Ray Flare Class
+    xr_src, xr_ts, xr_st = _obs_meta("xray_flux")
+    xr_cls = str(extra.get("xray_class") or "N/A")
+    xr_color = "kpi-alert" if xr_cls.startswith("X") else ("kpi-warn" if xr_cls.startswith(("M", "C")) else "kpi-nominal")
+
+    # 2. Proton >10 MeV
+    pr_src, pr_ts, pr_st = _obs_meta("proton_flux_10mev")
+    pr_val = (conds.get("protons") or {}).get("flux_10mev")
+    pr_disp = f"{format_number(pr_val, '.3f')}" if is_finite_number(pr_val) and float(pr_val) < 10 else format_number(pr_val, ".1f")
+    pr_cls = "kpi-alert" if is_finite_number(pr_val) and float(pr_val) >= 100 else ("kpi-warn" if is_finite_number(pr_val) and float(pr_val) >= 10 else "kpi-ok")
+
+    # 3. Magnetic Activity Kp
+    kp_src, kp_ts, kp_st = _obs_meta("kp")
+    kp_val = gm.get("kp")
+    kp_disp = format_number(kp_val, ".2f")
+    kp_cls = "kpi-alert" if is_finite_number(kp_val) and float(kp_val) >= 7 else ("kpi-warn" if is_finite_number(kp_val) and float(kp_val) >= 5 else "kpi-ok")
+
+    # 4. Ring Current Dst
+    dst_src, dst_ts, dst_st = _obs_meta("dst")
+    dst_val = gm.get("dst")
+    dst_disp = format_number(dst_val, ".0f")
+    dst_stale_txt = f" | {dst_st}" if dst_st != "VALID" else ""
+    dst_cls = "kpi-alert" if is_finite_number(dst_val) and float(dst_val) <= -100 else ("kpi-warn" if is_finite_number(dst_val) and float(dst_val) <= -50 else "kpi-ok")
+
+    # 5. Solar Wind
+    sw_src, sw_ts, sw_st = _obs_meta("solar_wind_speed")
+    sp_val = sw.get("speed")
+    bz_val = sw.get("bz")
+    sp_disp = format_number(sp_val, ".0f")
+    bz_str = f"Bz {format_number(bz_val, '+.1f')} nT" if is_finite_number(bz_val) else sw_ts
+    sw_cls = "kpi-alert" if is_finite_number(sp_val) and float(sp_val) >= 700 else ("kpi-warn" if is_finite_number(sp_val) and float(sp_val) >= 500 else "kpi-ok")
+
+    # 6. Active Alerts
+    swpc_alerts = extra.get("swpc_alerts") or {}
+    swpc_cnt = int(swpc_alerts.get("active_count") or 0)
+    flare_cnt = int(evs.get("flare_count") or 0)
+    cme_cnt = int(evs.get("cme_count") or 0)
+    rbe_cnt = len((evs.get("events") or {}).get("rbe") or [])
+    total_alerts = swpc_cnt + len(incidents) + min(flare_cnt, 99) + min(cme_cnt, 99)
+    al_cls = "kpi-warn" if (swpc_cnt > 0 or len(incidents) > 0 or cme_cnt > 0) else "kpi-ok"
+
+    cards_html = (
+        f'<article class="kpi-card {xr_color}">'
+        f'<div class="kpi-top"><span>Solar Flares &middot; X-ray class</span><span class="kpi-dot" aria-hidden="true">&#9889;</span></div>'
+        f'<div class="kpi-val">{_esc(xr_cls)}</div>'
+        f'<div class="kpi-foot">{_esc(xr_src)} &middot; {_esc(xr_ts)}</div></article>'
+
+        f'<article class="kpi-card {pr_cls}">'
+        f'<div class="kpi-top"><span>Proton &gt;10 MeV</span><span class="kpi-dot" aria-hidden="true">&#9788;</span></div>'
+        f'<div class="kpi-val">{_esc(pr_disp)} <small>pfu</small></div>'
+        f'<div class="kpi-foot">{_esc(pr_src)} &middot; {_esc(pr_ts)}</div></article>'
+
+        f'<article class="kpi-card {kp_cls}">'
+        f'<div class="kpi-top"><span>Magnetic Activity &middot; Kp</span><span class="kpi-dot" aria-hidden="true">&#9678;</span></div>'
+        f'<div class="kpi-val">{_esc(kp_disp)}</div>'
+        f'<div class="kpi-foot">{_esc(kp_src)} &middot; {_esc(kp_ts)}</div></article>'
+
+        f'<article class="kpi-card {dst_cls}">'
+        f'<div class="kpi-top"><span>Ring Current &middot; Dst</span><span class="kpi-dot" aria-hidden="true">&#9673;</span></div>'
+        f'<div class="kpi-val">{_esc(dst_disp)} <small>nT</small></div>'
+        f'<div class="kpi-foot">{_esc(dst_src)}{_esc(dst_stale_txt)} &middot; {_esc(dst_ts)}</div></article>'
+
+        f'<article class="kpi-card {sw_cls}">'
+        f'<div class="kpi-top"><span>Solar Wind (L1)</span><span class="kpi-dot" aria-hidden="true">&#10148;</span></div>'
+        f'<div class="kpi-val">{_esc(sp_disp)} <small>km/s</small></div>'
+        f'<div class="kpi-foot">{_esc(sw_src)} &middot; {_esc(bz_str)}</div></article>'
+
+        f'<article class="kpi-card {al_cls}">'
+        f'<div class="kpi-top"><span>Active Alerts &amp; Events</span><span class="kpi-dot" aria-hidden="true">&#128276;</span></div>'
+        f'<div class="kpi-val">{total_alerts}</div>'
+        f'<div class="kpi-foot">{flare_cnt} flares &middot; {cme_cnt} CMEs &middot; {rbe_cnt} radio</div></article>'
+    )
+
+    # Forecast & CME Quick Strip
+    kp_fc_pts = extra.get("kp_forecast_points") or []
+    next_kp = format_number(kp_fc_pts[0].get("value"), ".1f") if kp_fc_pts else fc.get("peak_kp_display", "N/A")
+    cme_arrivals = diag.get("cme_arrivals") or []
+    now_dt = parse_utc_timestamp(snap.get("generated_at"))
+    cme_summary = "No Earth-directed CME arrival active"
+    cme_highlight = False
+    if cme_arrivals:
+        c0 = cme_arrivals[0]
+        eta_str = str(c0.get("eta_utc") or "")
+        eta_dt = parse_utc_timestamp(eta_str)
+        if now_dt and eta_dt:
+            hrs = (eta_dt - now_dt).total_seconds() / 3600.0
+            when = f"arrival in {hrs:.0f} h ({eta_str[5:16]} UTC)" if hrs >= 0 else f"passed {abs(hrs):.0f} h ago"
+        else:
+            when = eta_str[:16] + " UTC"
+        cme_summary = f"{when} ({format_number(c0.get('speed_kms'), '.0f')} km/s)"
+        cme_highlight = True
+
+    r_num = extra.get("r_scale") if extra.get("r_scale") is not None else 0
+    s_num = extra.get("s_scale") if extra.get("s_scale") is not None else 0
+    g_num = extra.get("g_scale") if extra.get("g_scale") is not None else 0
+    g_day = f"G{g_num}" if is_finite_number(g_num) else "G0"
+    r_day = f"R{r_num}" if is_finite_number(r_num) else "R0"
+    s_day = f"S{s_num}" if is_finite_number(s_num) else "S0"
+
+    quick_strip = (
+        f'<div class="fc-strip">'
+        f'<div class="fc-strip-item"><span class="fc-k">PREDICTED KP (NEXT ~1-3 H)</span><strong class="fc-v">{_esc(next_kp)}</strong></div>'
+        f'<div class="fc-strip-item"><span class="fc-k">EARTH-DIRECTED CME</span>'
+        f'<strong class="fc-v {"fc-warn" if cme_highlight else ""}">{_esc(cme_summary)}</strong></div>'
+        f'<div class="fc-strip-item"><span class="fc-k">CURRENT NOAA R / S / G SCALES</span>'
+        f'<div class="scale-pills">'
+        f'<span class="scale-pill {_scale_severity_class("R", r_num)}">{_esc(r_day)}</span>'
+        f'<span class="scale-pill {_scale_severity_class("S", s_num)}">{_esc(s_day)}</span>'
+        f'<span class="scale-pill {_scale_severity_class("G", g_num)}">{_esc(g_day)}</span>'
+        f'</div></div>'
+        f'<div class="fc-strip-links"><a href="#provenance-panel">Sources &amp; times</a> &middot; <a href="#forecast-outlook">Full forecast &rarr;</a></div>'
+        f'</div>'
+    )
+    return cards_html, quick_strip
+
+
+def _render_live_risk_monitor_body(
+    snap: Dict[str, Any],
+    diag: Dict[str, Any],
+    risk_class: str,
+) -> str:
+    extra = diag.get("conditions_extra") or {}
+    risk_raw = snap.get("risk") or {}
+    comp = risk_raw.get("component_assessments") or {}
+    impacts = compute_system_impacts(risk_raw)
+
+    r_num = extra.get("r_scale") if extra.get("r_scale") is not None else 0
+    s_num = extra.get("s_scale") if extra.get("s_scale") is not None else 0
+    g_num = extra.get("g_scale") if extra.get("g_scale") is not None else 0
+    geo_eff = str(extra.get("geoeffectiveness") or "Unknown")
+
+    comp_bars = []
+    for label, key in (("X-Ray", "xray"), ("Protons", "protons"), ("Geomagnetic", "kp"), ("Solar Wind", "solar_wind")):
+        c = comp.get(key) or {}
+        sc = c.get("score")
+        pct = max(0, min(100, round(float(sc)))) if is_finite_number(sc) else 0
+        txt = f"{float(sc):.0f}" if is_finite_number(sc) else "N/A"
+        bar_cls = "high" if pct >= 60 else ("mod" if pct >= 35 else ("elev" if pct >= 18 else "nom"))
+        comp_bars.append(
+            f'<div class="comp-row">'
+            f'<div class="comp-meta"><span>{_esc(label)}</span><strong>{_esc(txt)}</strong></div>'
+            f'<div class="comp-track"><div class="comp-fill {bar_cls}" style="width:{pct}%"></div></div>'
+            f'</div>'
+        )
+
+    impact_chips = "".join(
+        f'<span class="impact-chip imp-{_esc(str(lvl).lower())}">{_esc(sys_name)}: <strong>{_esc(lvl)}</strong></span>'
+        for sys_name, lvl in impacts[:6]
+    )
+
+    return (
+        f'<div class="live-monitor-bar">'
+        f'<span class="live-indicator"><span class="live-pulse status-{_esc(risk_class)}" aria-hidden="true"></span>LIVE MONITOR</span>'
+        f'<span id="live-utc-clock" class="mono-pill">UTC CLOCK</span>'
+        f'<span id="live-monitor-age" class="muted">Updated --</span>'
+        f'<span id="live-monitor-sync" class="muted">Auto-sync active</span>'
+        f'</div>'
+        f'<div class="rsg-strip">'
+        f'<div class="rsg-box {_scale_severity_class("R", r_num)}"><span>Radio Blackout</span><strong>{_esc(extra.get("r_scale_label") or "R0 (None)")}</strong></div>'
+        f'<div class="rsg-box {_scale_severity_class("S", s_num)}"><span>Solar Radiation</span><strong>{_esc(extra.get("s_scale_label") or "S0 (None)")}</strong></div>'
+        f'<div class="rsg-box {_scale_severity_class("G", g_num)}"><span>Geomagnetic</span><strong>{_esc(extra.get("g_scale_label") or "G0 (Quiet)")}</strong></div>'
+        f'<div class="rsg-box scale-0"><span>Geoeffectiveness</span><strong>{_esc(geo_eff)}</strong></div>'
+        f'</div>'
+        f'<div class="comp-meters">{"".join(comp_bars)}</div>'
+        f'<div class="live-spark-wrap">'
+        f'<div class="live-spark-head"><span>24h Composite Risk Trace (Hover for exact value)</span></div>'
+        f'<div id="live-risk-sparkline" class="live-risk-sparkline"></div>'
+        f'</div>'
+        f'<div class="impact-chips">{impact_chips}</div>'
+    )
+
+
+def _render_alerts_event_feed(
+    diag: Dict[str, Any],
+    evs: Dict[str, Any],
+    incidents: Sequence[AlertIncident],
+) -> str:
+    raw = evs.get("events") or {}
+    extra = diag.get("conditions_extra") or {}
+    swpc_alerts = extra.get("swpc_alerts") or {}
+
+    flares = list(raw.get("flares") or [])
+    cmes = list(raw.get("cmes") or [])
+    rbe_list = list(raw.get("rbe") or [])
+    swpc_combined = list(swpc_alerts.get("active") or []) + list(swpc_alerts.get("recent_72h") or [])
+    # Deduplicate SWPC messages preserving order
+    seen_swpc = set()
+    swpc_dedup: List[Dict[str, Any]] = []
+    for item in swpc_combined:
+        sig = f"{item.get('issue_datetime')}|{item.get('message', '')[:45]}"
+        if sig not in seen_swpc:
+            seen_swpc.add(sig)
+            swpc_dedup.append(item)
+
+    def _feed_card(kind_cls: str, heading: str, ts_val: Any, body: str, badge_txt: str = "") -> str:
+        t_clean = str(ts_val or "N/A").replace("T", " ")[:19]
+        if len(t_clean) >= 16 and not t_clean.endswith("UTC"):
+            t_clean += " UTC"
+        extra_tag = f'<div class="feed-meta-link">&#128279; {_esc(badge_txt)}</div>' if badge_txt else ""
+        return (
+            f'<article class="feed-card {kind_cls}">'
+            f'<div class="feed-card-top"><strong>{_esc(heading)}</strong><time>{_esc(t_clean)}</time></div>'
+            f'<p>{_esc(body)}</p>{extra_tag}'
+            f'</article>'
+        )
+
+    # 1. Flare Alerts Group
+    flare_cards = []
+    for f in flares[:10]:
+        cls = str(f.get("class_type") or "Flare").strip()
+        sev_cls = "feed-sev-x" if cls.startswith("X") else ("feed-sev-m" if cls.startswith("M") else "feed-sev-c")
+        ar = f" | AR {f['active_region']}" if f.get("active_region") else ""
+        loc = f" ({f['source_location']})" if f.get("source_location") else ""
+        linked = f.get("linked_events") or []
+        flare_cards.append(
+            _feed_card(
+                sev_cls,
+                f"X-Ray Flare · {cls}",
+                f.get("peak_time") or f.get("begin_time"),
+                f"{cls} solar X-ray flare{loc}{ar}",
+                f"Linked: {len(linked)} event(s)" if linked else "",
+            )
+        )
+    flares_block = (
+        f'<div class="feed-group" data-feed-group="flares">'
+        f'<div class="feed-group-head"><span>&#9889; FLARE ALERTS</span><span class="feed-count">{len(flares)}</span></div>'
+        f'{"".join(flare_cards) if flare_cards else "<p class=\"muted feed-empty\">No recent flares in lookback window.</p>"}'
+        f'</div>'
+    )
+
+    # 2. Radio Bursts & SWPC Advisories Group
+    radio_cards = []
+    for a in swpc_dedup[:8]:
+        msg = " ".join(str(a.get("message") or "").split())[:155]
+        sev = str(a.get("severity") or "Advisory").upper()
+        cls = "feed-sev-x" if sev in ("WARNING", "EXTREME", "HIGH") else "feed-sev-m"
+        title = str(a.get("alert_type") or "NOAA SWPC Advisory")
+        radio_cards.append(_feed_card(cls, title, a.get("issue_datetime"), msg, sev))
+    for r in rbe_list[:5]:
+        radio_cards.append(
+            _feed_card(
+                "feed-sev-m",
+                "Radiation Belt Enhancement (RBE)",
+                r.get("eventTime") or r.get("start_time"),
+                f"DONKI RBE {r.get('activityID') or ''} detected at GEO",
+            )
+        )
+    radio_total = len(swpc_dedup) + len(rbe_list)
+    radio_block = (
+        f'<div class="feed-group" data-feed-group="alerts">'
+        f'<div class="feed-group-head"><span>&#128225; RADIO BURSTS &amp; SWPC ADVISORIES</span><span class="feed-count">{radio_total}</span></div>'
+        f'{"".join(radio_cards) if radio_cards else "<p class=\"muted feed-empty\">No radio burst or SWPC advisories active.</p>"}'
+        f'</div>'
+    )
+
+    # 3. CME & Shock Alerts Group
+    cme_cards = []
+    for c in cmes[:8]:
+        earth = bool(c.get("is_earth_directed"))
+        sp = format_number(c.get("speed_kms"), ".0f")
+        ha = format_number(c.get("half_angle_deg"), ".0f")
+        cls = "feed-sev-m" if earth else "feed-sev-c"
+        title = f"{'Earth-Directed CME' if earth else 'Coronal Mass Ejection'} · {sp} km/s"
+        cme_cards.append(
+            _feed_card(
+                cls,
+                title,
+                c.get("start_time"),
+                str(c.get("note") or c.get("activity_id") or f"Half-angle {ha} deg")[:155],
+                f"Half-angle {ha} deg" if c.get("half_angle_deg") else "",
+            )
+        )
+    cmes_block = (
+        f'<div class="feed-group" data-feed-group="cmes">'
+        f'<div class="feed-group-head"><span>&#127744; CME &amp; SHOCK ALERTS</span><span class="feed-count">{len(cmes)}</span></div>'
+        f'{"".join(cme_cards) if cme_cards else "<p class=\"muted feed-empty\">No CMEs catalogued in lookback window.</p>"}'
+        f'</div>'
+    )
+
+    # 4. Operational Incidents Group
+    inc_cards = [
+        _feed_card(
+            "feed-sev-x",
+            f"{inc.title} [{inc.status}]",
+            inc.updated_at,
+            inc.summary,
+            f"Science: {inc.scientific_severity or 'N/A'} | Quality: {inc.data_quality_severity}",
+        )
+        for inc in incidents[:6]
+    ]
+    inc_block = (
+        f'<div class="feed-group" data-feed-group="incidents">'
+        f'<div class="feed-group-head"><span>&#128680; OPERATIONAL INCIDENTS</span><span class="feed-count">{len(incidents)}</span></div>'
+        f'{"".join(inc_cards) if inc_cards else "<p class=\"muted feed-empty\">No active operational incidents.</p>"}'
+        f'</div>'
+    )
+
+    filter_tabs = (
+        '<div class="feed-toolbar">'
+        '<div class="feed-filters" role="group" aria-label="Filter alert feed">'
+        '<button type="button" class="feed-filter-btn active" data-feed-filter="all">All</button>'
+        '<button type="button" class="feed-filter-btn" data-feed-filter="flares">Flares</button>'
+        '<button type="button" class="feed-filter-btn" data-feed-filter="cmes">CMEs</button>'
+        '<button type="button" class="feed-filter-btn" data-feed-filter="alerts">Radio &amp; SWPC</button>'
+        '<button type="button" class="feed-filter-btn" data-feed-filter="incidents">Incidents</button>'
+        '</div>'
+        '<a class="feed-view-all" href="#events-section">View All &rarr;</a>'
+        '</div>'
+    )
+
+    return filter_tabs + f'<div class="feed-scroll">{flares_block}{radio_block}{cmes_block}{inc_block}</div>'
+
+
+def _extract_embedded_chart_data(snap: Dict[str, Any], diag: Dict[str, Any], evs: Dict[str, Any]) -> Dict[str, Any]:
+    existing = diag.get("chart_series")
+    if isinstance(existing, dict) and existing:
+        return existing
+
+    timeline = snap.get("timeline") or []
+    hist_tl = [r for r in timeline if r.get("kind", "historical") == "historical"]
+    fc_tl = [r for r in timeline if r.get("kind") == "forecast"]
+
+    def _row(r: Dict[str, Any]) -> Dict[str, Any]:
+        c = r.get("components") or {}
+        return {
+            "t": r.get("timestamp"),
+            "composite": r.get("overall_risk"),
+            "xray": c.get("xray"),
+            "protons": c.get("protons"),
+            "geomagnetic": c.get("geomagnetic"),
+            "solar_wind": c.get("solar_wind"),
+        }
+
+    risk_raw = snap.get("risk") or {}
+    comp = risk_raw.get("component_assessments") or {}
+    raw_ev = evs.get("events") or {}
+    counts = {"A": 0, "B": 0, "C": 0, "M": 0, "X": 0}
+    for f in raw_ev.get("flares") or ():
+        if isinstance(f, dict):
+            cls = str(f.get("class_type") or "").strip().upper()
+            if cls and cls[0] in counts:
+                counts[cls[0]] += 1
+
+    return {
+        "risk_timeline": {"historical": [_row(r) for r in hist_tl], "forecast": [_row(r) for r in fc_tl]},
+        "risk_trend": {"points": [_row(r) for r in hist_tl[-48:]], "trend": diag.get("risk_trend_24h") or {}},
+        "overview": {
+            "flare_counts": counts,
+            "components": [
+                {"name": "X-ray", "key": "xray", "score": (comp.get("xray") or {}).get("score"), "weight": 0.25},
+                {"name": "Protons", "key": "protons", "score": (comp.get("protons") or {}).get("score"), "weight": 0.20},
+                {"name": "Geomagnetic", "key": "kp", "score": (comp.get("kp") or {}).get("score"), "weight": 0.30},
+                {"name": "Solar wind", "key": "solar_wind", "score": (comp.get("solar_wind") or {}).get("score"), "weight": 0.25},
+            ],
+            "overall": risk_raw.get("score"),
+            "obs_only": risk_raw.get("observations_only_score"),
+            "forecast": risk_raw.get("forecast_component_score"),
+            "level": str(risk_raw.get("level") or "UNAVAILABLE"),
+        },
+    }
 
 
 def _render_events_section(snap: Dict[str, Any], diag: Dict[str, Any]) -> str:
@@ -160,12 +607,15 @@ def _render_imagery_section(
         raw_ver = sunpy_info.get("sunpy_version")
         sunpy_ver = f"v{_esc(raw_ver)}" if raw_ver else "Not installed"
         fits_n = int(sunpy_info.get("fits_rendered_count") or 0)
+        sdo_fb_n = int(sunpy_info.get("sdo_fallback_count") or 0)
         ql_n = int(sunpy_info.get("quicklook_count") or 0)
         jsoc_state = "configured" if sunpy_info.get("jsoc_email_configured") else "unset"
+        sdo_fb_html = f' | <strong>SDO Direct Fallback:</strong> {sdo_fb_n}' if sdo_fb_n > 0 else ""
         err_html = f' | <strong>Status:</strong> {_esc(sunpy_info["error"])}' if sunpy_info.get("error") else ""
         banner = (
             f'<div class="sunpy-summary"><strong>SunPy Engine:</strong> {sunpy_ver} '
-            f'| <strong>VSO/JSOC FITS Rendered:</strong> {fits_n} '
+            f'| <strong>VSO/JSOC FITS Rendered:</strong> {fits_n}'
+            f'{sdo_fb_html} '
             f'| <strong>Official Observatory Quicklooks:</strong> {ql_n} '
             f'| <strong>JSOC Email:</strong> {jsoc_state}{err_html}</div>'
         )
@@ -185,7 +635,7 @@ def _render_imagery_section(
         '</div>'
     )
     cards = (
-        f'<div class="plates-grid imagery-grid">{"".join(_render_plate_card(p, i) for i, p in enumerate(imagery_plates, 1))}</div>'
+        f'<div class="plates-grid imagery-grid">{"".join(_render_plate_card(p, i, has_interactive=False) for i, p in enumerate(imagery_plates, 1))}</div>'
         if imagery_plates
         else '<p class="muted">No solar observatory imagery attached to this cycle.</p>'
     )
@@ -255,6 +705,7 @@ def render_html_dashboard(
         donki_status=_esc(qual["donki_status"]),
         missing_summary=_esc(qual["missing_summary"]),
         config_hash=_esc(qual["config_hash"]),
+        help_provenance=_help_btn("provenance", "Operational Provenance & Completeness"),
     )
 
     banner_cls = "valid" if qual["overall_status"] == "VALID" else ("stale" if qual["overall_status"] == "DEGRADED" else "unavailable")
@@ -396,9 +847,9 @@ def render_html_dashboard(
     sw_plates = [p for p in figure_plates if p.section == "solar-wind" or p.key == "solar_wind"]
     ev_plates = [p for p in figure_plates if p not in forecast_plates and p not in sw_plates]
 
-    forecast_plates_html = "\n".join(_render_plate_card(p, i) for i, p in enumerate(forecast_plates, 1)) or '<p class="muted">No forecast figures generated.</p>'
-    sw_plates_html = "\n".join(_render_plate_card(p, i) for i, p in enumerate(sw_plates, 1)) or '<p class="muted">No solar wind stack generated.</p>'
-    ev_plates_html = "\n".join(_render_plate_card(p, i) for i, p in enumerate(ev_plates, 1)) or '<p class="muted">No event figures generated.</p>'
+    forecast_plates_html = "\n".join(_render_plate_card(p, i, has_interactive=True) for i, p in enumerate(forecast_plates, 1)) or '<p class="muted">No forecast figures generated.</p>'
+    sw_plates_html = "\n".join(_render_plate_card(p, i, has_interactive=True) for i, p in enumerate(sw_plates, 1)) or '<p class="muted">No solar wind stack generated.</p>'
+    ev_plates_html = "\n".join(_render_plate_card(p, i, has_interactive=True) for i, p in enumerate(ev_plates, 1)) or '<p class="muted">No event figures generated.</p>'
 
     interactive_html = (
         f'<iframe src="{_esc(asset_prefix)}interactive_timeline.html" class="interactive-frame" title="Interactive Operational Risk Timeline" loading="lazy"></iframe>'
@@ -412,9 +863,12 @@ def render_html_dashboard(
 
     spark = extra.get("l1_sparkline") or {"labels": [], "speed": [], "bz": []}
     static_telemetry_json = json.dumps(spark, ensure_ascii=False).replace("<", "\\u003c")
+    chart_data_payload = _extract_embedded_chart_data(snap, diag, evs)
+    chart_data_json = json.dumps(chart_data_payload, ensure_ascii=False).replace("<", "\\u003c")
+
     live_chart_block = (
         '<div class="live-chart-card">'
-        '<div class="plate-header"><strong>24-Hour L1 Solar Wind &amp; IMF Bz Stream</strong>'
+        '<div class="plate-header"><strong>24-Hour L1 Solar Wind &amp; IMF Bz Stream (Hover curve for real values)</strong>'
         '<span id="chart-stream-badge" class="badge status-valid">SNAPSHOT</span></div>'
         '<div class="live-chart-wrap"><canvas id="live-telemetry-chart"></canvas></div>'
         '</div>'
@@ -471,13 +925,9 @@ def render_html_dashboard(
         else ""
     )
 
-    sw_c = (snap.get("conditions") or {}).get("solar_wind") or {}
-    gm_c = (snap.get("conditions") or {}).get("geomagnetic") or {}
-    ribbon_kp = format_number(gm_c.get("kp"), ".1f")
-    ribbon_speed = f"{format_number(sw_c.get('speed'), '.0f')} km/s" if is_finite_number(sw_c.get("speed")) else "N/A"
-    ribbon_bz = f"{format_number(sw_c.get('bz'), '+.1f')} nT" if is_finite_number(sw_c.get("bz")) else "N/A"
-    ribbon_xray = str(extra.get("xray_class") or "N/A")
-    ribbon_time = str(snap.get("generated_at") or "")[11:16] + " UTC" if len(str(snap.get("generated_at") or "")) >= 16 else "N/A"
+    kpi_ribbon_html, forecast_quick_strip_html = _render_kpi_ribbon(snap, diag, evs, fc, incidents)
+    live_monitor_body = _render_live_risk_monitor_body(snap, diag, risk_class)
+    alerts_feed_html = _render_alerts_event_feed(diag, evs, incidents)
 
     if report_download_endpoint is None and static_mode:
         import os
@@ -489,9 +939,11 @@ def render_html_dashboard(
         ep_esc = _esc(report_download_endpoint)
         file_esc = _esc(report_download_file)
         header_download_btn = '<button id="download-report-open" type="button" class="btn-primary">Download PDF</button>'
+        dl_help = _help_btn("report_download", "Comprehensive PDF Report")
         download_section = (
             f'<section id="report-download" class="panel" aria-labelledby="dl-heading">\n'
-            f'  <h2 id="dl-heading">Download Comprehensive PDF Report</h2>\n'
+            f'  <div class="section-head"><div class="head-title-row"><h2 id="dl-heading">Download Comprehensive PDF Report</h2>{dl_help}</div>'
+            f'  <p>Export PDF dossier, ReportSnapshot JSON, interactive timeline &amp; text report</p></div>\n'
             f'  <form id="download-form" class="download-form" action="{ep_esc}" method="POST" data-download-endpoint="{ep_esc}" data-report-file="{file_esc}">\n'
             f'    <div class="form-row">\n'
             f'      <label for="download-email">Operator / Researcher Email: </label>\n'
@@ -526,19 +978,18 @@ def render_html_dashboard(
         forecast_issued_at=_esc(fc["nowcast_issued_at"]),
         quality_banner=banner_html,
         header_download_btn=header_download_btn,
-        ribbon_kp=_esc(ribbon_kp),
-        ribbon_speed=_esc(ribbon_speed),
-        ribbon_bz=_esc(ribbon_bz),
-        ribbon_xray=_esc(ribbon_xray),
-        ribbon_time=_esc(ribbon_time),
+        kpi_ribbon_html=kpi_ribbon_html,
+        forecast_quick_strip_html=forecast_quick_strip_html,
         risk_class=_esc(risk_class),
         risk_level=_esc(risk_level),
         risk_score_display=_esc(exec_sec["score_display"]),
         risk_gauge_score=risk_gauge_score,
         risk_gauge_text=_esc(risk_gauge_text),
+        live_monitor_body=live_monitor_body,
         executive_cards=executive_cards,
         risk_concerns=_esc(concerns_str),
         threats_html=threats_html,
+        alerts_feed_html=alerts_feed_html,
         provenance_panel=provenance_html,
         condition_cards=condition_cards_html,
         forecast_section="\n".join(fc_items),
@@ -557,7 +1008,20 @@ def render_html_dashboard(
         download_section=download_section,
         text_report_section=text_report_html,
         static_telemetry_json=static_telemetry_json,
+        chart_data_json=chart_data_json,
         run_id=_esc(snap.get("run_id")),
+        help_kpi_ribbon=_help_btn("kpi_ribbon", "Live Space Weather Telemetry Ribbon"),
+        help_risk_monitor=_help_btn("risk_monitor", "Live Operational Risk Monitor"),
+        help_alerts_feed=_help_btn("alerts_feed", "Alerts & Event Feed"),
+        help_observed=_help_btn("observed_conditions", "Observed Conditions"),
+        help_forecast=_help_btn("forecast_outlook", "Forecast Outlook & Nowcast"),
+        help_diagnostics=_help_btn("diagnostics", "Experimental Diagnostics"),
+        help_solar_wind=_help_btn("solar_wind", "L1 Solar Wind Fleet & Stack"),
+        help_events=_help_btn("events", "Recent Solar Events & CMEs"),
+        help_incidents=_help_btn("incidents", "Active Alert Incidents & SWPC Advisories"),
+        help_imagery=_help_btn("imagery", "Solar Disc, Corona & SunPy Observatory Imagery"),
+        help_health=_help_btn("data_health", "Data Freshness & Availability"),
+        help_full_report=_help_btn("full_report", "Full Operational Text Report"),
     )
 
 

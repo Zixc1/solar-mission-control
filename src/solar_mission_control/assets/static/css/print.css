@@ -1,5 +1,5 @@
 @media print {
   body { background: #ffffff !important; color: #000000 !important; }
-  .topbar button, #sse-connection-badge { display: none !important; }
+  .topbar button, #sse-connection-badge, .help-icon-btn, .help-tooltip, #help-modal, .feed-toolbar { display: none !important; }
   .panel { border: 1px solid #333; break-inside: avoid; }
 }

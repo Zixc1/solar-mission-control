@@ -37,6 +37,7 @@ from solar_mission_control.science.magnetopause import shue_magnetopause_standof
 from solar_mission_control.science.shock_analysis import detect_interplanetary_shock
 from solar_mission_control.storage.database import Database
 from solar_mission_control.storage.observation_versions import ObservationVersionRepository
+from solar_mission_control.visualization.interactive_series import build_interactive_chart_series
 
 
 def _flux_to_class(flux: Optional[float]) -> str:
@@ -423,12 +424,32 @@ class AssessmentCycle:
         spark_rows = sorted(obs_sw, key=lambda r: r.timestamp)[-360:]
         l1_sparkline = {
             "labels": [ensure_utc(r.timestamp).strftime("%H:%M") for r in spark_rows],
+            "timestamps": [ensure_utc(r.timestamp).isoformat() for r in spark_rows],
             "speed": [round(float(r.speed), 1) if is_finite_number(r.speed) else None for r in spark_rows],
             "bz": [round(float(r.bz), 2) if is_finite_number(r.bz) else None for r in spark_rows],
+            "bt": [round(float(r.bt), 2) if is_finite_number(r.bt) else None for r in spark_rows],
+            "density": [round(float(r.density), 2) if is_finite_number(r.density) else None for r in spark_rows],
         }
 
         alerts_cls = acquired.swpc_alerts_classified or {"active": [], "recent_72h": [], "historical": [], "active_count": 0, "recent_72h_count": 0, "by_severity": {}}
         prob_row = dict(acquired.probabilities[0]) if acquired.probabilities else {}
+        trend_info = compute_risk_trend_24h(timeline)
+        chart_series = build_interactive_chart_series(
+            xray=acquired.xray,
+            protons=acquired.protons,
+            solar_wind=obs_sw,
+            kp=acquired.kp,
+            kp_forecasts=acquired.kp_forecasts,
+            dst=acquired.dst,
+            timeline=timeline,
+            f107_rows=acquired.f107_cycle or acquired.f107,
+            active_regions=acquired.active_regions,
+            events=acquired.events,
+            cme_arrivals=cme_arrivals,
+            risk=risk,
+            risk_cfg=self.config.risk,
+            trend_info=trend_info,
+        )
 
         diagnostics = json_safe_value({
             "magnetopause": shue_magnetopause_standoff(pdyn, bz).to_dict(),
@@ -442,7 +463,7 @@ class AssessmentCycle:
                 "heliocentric_distance_au": 0.96,
             },
             "cme_arrivals": cme_arrivals,
-            "risk_trend_24h": compute_risk_trend_24h(timeline),
+            "risk_trend_24h": trend_info,
             "threats": _build_threats(
                 acquired=acquired,
                 measurements=measurements,
@@ -452,6 +473,7 @@ class AssessmentCycle:
                 now=now,
             ),
             "unavailable_plates": list(acquired.unavailable_plates or []),
+            "chart_series": chart_series,
             "conditions_extra": {
                 "xray_class": _flux_to_class(xr_val),
                 "r_scale": r_num,
@@ -479,7 +501,7 @@ class AssessmentCycle:
                 "active_regions": list(acquired.active_regions[:12]),
                 "flare_probabilities": {
                     "c_class_1_day": prob_row.get("c_class_1_day"),
-                    "m_class_1_day": prob_row.get("m_class_1_day"),
+                    "m_class_1_day": prob_row.get("m_flare_1_day") or prob_row.get("m_class_1_day"),
                     "x_class_1_day": prob_row.get("x_class_1_day"),
                     "protons_10mev_1_day": prob_row.get("protons_10mev_1_day"),
                 },
@@ -492,6 +514,7 @@ class AssessmentCycle:
                     "recent_72h_count": alerts_cls.get("recent_72h_count", 0),
                     "by_severity": alerts_cls.get("by_severity", {}),
                     "active": (alerts_cls.get("active") or [])[:10],
+                    "recent_72h": (alerts_cls.get("recent_72h") or [])[:15],
                 },
                 "l1_sparkline": l1_sparkline,
             },

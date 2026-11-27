@@ -1,4 +1,4 @@
-/* Client 24h L1 Solar Wind Speed & IMF Bz Canvas Chart + Live API/SSE updates. */
+/* Client 24h L1 Solar Wind Speed & IMF Bz Interactive Canvas Chart (hover crosshair + real values). */
 window.SMCCharts = {
   render: function (containerId, series) {
     const el = typeof document !== "undefined" ? document.getElementById(containerId) : null;
@@ -15,17 +15,33 @@ window.SMCCharts = {
   if (!canvas) return;
 
   let labels = [];
+  let timestamps = [];
   let speed = [];
   let bz = [];
+  let bt = [];
+  let density = [];
   if (dataEl) {
     try {
       const parsed = JSON.parse(dataEl.textContent || "{}");
       labels = Array.isArray(parsed.labels) ? parsed.labels : [];
+      timestamps = Array.isArray(parsed.timestamps) ? parsed.timestamps : [];
       speed = Array.isArray(parsed.speed) ? parsed.speed : [];
       bz = Array.isArray(parsed.bz) ? parsed.bz : [];
+      bt = Array.isArray(parsed.bt) ? parsed.bt : [];
+      density = Array.isArray(parsed.density) ? parsed.density : [];
     } catch (_) {}
   }
 
+  const wrap = canvas.parentElement;
+  let tipEl = wrap ? wrap.querySelector(".chart-tooltip") : null;
+  if (!tipEl && wrap) {
+    tipEl = document.createElement("div");
+    tipEl.className = "chart-tooltip";
+    tipEl.hidden = true;
+    wrap.appendChild(tipEl);
+  }
+
+  let hoverIdx = null;
   function validNum(v) { return typeof v === "number" && Number.isFinite(v); }
   function nums(arr) { return arr.filter(validNum); }
 
@@ -34,7 +50,7 @@ window.SMCCharts = {
     const rect = canvas.getBoundingClientRect();
     const dpr = Math.max(1, window.devicePixelRatio || 1);
     const W = Math.max(320, Math.floor(rect.width || 680));
-    const H = Math.max(240, Math.floor(rect.height || 280));
+    const H = Math.max(240, Math.floor(rect.height || 290));
     canvas.width = W * dpr;
     canvas.height = H * dpr;
     const c = canvas.getContext("2d");
@@ -44,7 +60,7 @@ window.SMCCharts = {
 
     const dark = !document.body.classList.contains("theme-light");
     const ink = dark ? "#dbeafe" : "#17304d";
-    const grid = dark ? "#29415d" : "#cbd5e1";
+    const grid = dark ? "#243b55" : "#cbd5e1";
     const P = { l: 56, r: 56, t: 28, b: 36 };
     const w = W - P.l - P.r;
     const h = H - P.t - P.b;
@@ -52,11 +68,12 @@ window.SMCCharts = {
     const bv = nums(bz);
 
     c.fillStyle = ink;
-    c.font = "12px system-ui, sans-serif";
+    c.font = "12px ui-monospace, monospace";
     if (labels.length < 2 || (!sv.length && !bv.length)) {
       c.font = "600 14px system-ui, sans-serif";
       c.textAlign = "center";
       c.fillText("No L1 telemetry stream samples embedded in this snapshot.", W / 2, H / 2);
+      if (tipEl) tipEl.hidden = true;
       return;
     }
 
@@ -80,6 +97,9 @@ window.SMCCharts = {
       c.fillText((ba - (ba * 2 * i) / 4).toFixed(1), W - P.r + 8, y + 4);
     }
 
+    function xAt(i) { return P.l + (i / Math.max(1, labels.length - 1)) * w; }
+    function yAt(v, minV, maxV) { return P.t + ((maxV - v) / (maxV - minV)) * h; }
+
     function drawLine(arr, color, minV, maxV) {
       c.strokeStyle = color;
       c.lineWidth = 2;
@@ -88,8 +108,8 @@ window.SMCCharts = {
       for (let i = 0; i < arr.length; i++) {
         const v = arr[i];
         if (!validNum(v)) { started = false; continue; }
-        const x = P.l + (i / Math.max(1, arr.length - 1)) * w;
-        const y = P.t + ((maxV - v) / (maxV - minV)) * h;
+        const x = xAt(i);
+        const y = yAt(v, minV, maxV);
         if (started) c.lineTo(x, y);
         else { c.moveTo(x, y); started = true; }
       }
@@ -102,6 +122,7 @@ window.SMCCharts = {
     c.fillStyle = ink;
     c.textAlign = "center";
     c.fillText(labels[0] || "", P.l, H - 10);
+    c.fillText(labels[Math.floor(labels.length / 2)] || "", P.l + w / 2, H - 10);
     c.fillText(labels[labels.length - 1] || "", W - P.r, H - 10);
     c.fillStyle = "#22d3ee";
     c.fillRect(P.l, 8, 18, 3);
@@ -109,13 +130,76 @@ window.SMCCharts = {
     c.textAlign = "left";
     c.fillText("Solar wind speed (km/s)", P.l + 24, 13);
     c.fillStyle = "#ef4444";
-    c.fillRect(P.l + 185, 8, 18, 3);
+    c.fillRect(P.l + 205, 8, 18, 3);
     c.fillStyle = ink;
-    c.fillText("IMF Bz (nT)", P.l + 209, 13);
-    if (badge) badge.textContent = document.body.dataset.staticMode === "true" ? "STATIC SNAPSHOT" : "LIVE";
+    c.fillText("IMF Bz (nT)", P.l + 229, 13);
+
+    if (hoverIdx !== null && hoverIdx >= 0 && hoverIdx < labels.length) {
+      const hx = xAt(hoverIdx);
+      c.save();
+      c.strokeStyle = dark ? "rgba(34, 211, 238, 0.78)" : "rgba(2, 132, 199, 0.78)";
+      c.lineWidth = 1;
+      c.beginPath();
+      c.moveTo(hx, P.t);
+      c.lineTo(hx, H - P.b);
+      c.stroke();
+      c.restore();
+
+      const svVal = speed[hoverIdx];
+      const bzVal = bz[hoverIdx];
+      const btVal = bt[hoverIdx];
+      const dnVal = density[hoverIdx];
+      if (validNum(svVal)) {
+        c.fillStyle = "#22d3ee";
+        c.beginPath();
+        c.arc(hx, yAt(svVal, s0, s1), 4.5, 0, Math.PI * 2);
+        c.fill();
+      }
+      if (validNum(bzVal)) {
+        c.fillStyle = "#ef4444";
+        c.beginPath();
+        c.arc(hx, yAt(bzVal, -ba, ba), 4.5, 0, Math.PI * 2);
+        c.fill();
+      }
+      if (tipEl) {
+        const tsStr = (timestamps[hoverIdx] ? String(timestamps[hoverIdx]).slice(5, 16).replace("T", " ") : labels[hoverIdx]) + " UTC";
+        tipEl.innerHTML =
+          '<div class="tt-time">' + tsStr + "</div>" +
+          '<div class="tt-row"><span class="tt-dot" style="background:#22d3ee"></span>Speed: <strong>' + (validNum(svVal) ? svVal.toFixed(1) + " km/s" : "N/A") + "</strong></div>" +
+          '<div class="tt-row"><span class="tt-dot" style="background:#ef4444"></span>IMF Bz: <strong>' + (validNum(bzVal) ? bzVal.toFixed(2) + " nT" : "N/A") + "</strong></div>" +
+          (validNum(btVal) ? '<div class="tt-row">IMF |B|: <strong>' + btVal.toFixed(2) + " nT</strong></div>" : "") +
+          (validNum(dnVal) ? '<div class="tt-row">Density: <strong>' + dnVal.toFixed(2) + " cm^-3</strong></div>" : "");
+        tipEl.hidden = false;
+        const tw = tipEl.offsetWidth || 190;
+        let left = hx + 14;
+        if (left + tw > W - 8) left = Math.max(8, hx - tw - 14);
+        tipEl.style.left = left + "px";
+        tipEl.style.top = (P.t + 10) + "px";
+      }
+    } else if (tipEl) {
+      tipEl.hidden = true;
+    }
+
+    if (badge) badge.textContent = document.body.dataset.staticMode === "true" ? "STATIC SNAPSHOT" : "LIVE STREAM";
   }
+
+  canvas.addEventListener("mousemove", function (ev) {
+    if (labels.length < 2) return;
+    const rect = canvas.getBoundingClientRect();
+    const mx = ev.clientX - rect.left;
+    const W = Math.max(320, Math.floor(rect.width || 680));
+    const P = { l: 56, r: 56 };
+    const frac = Math.max(0, Math.min(1, (mx - P.l) / Math.max(1, W - P.l - P.r)));
+    hoverIdx = Math.round(frac * (labels.length - 1));
+    draw();
+  });
+  canvas.addEventListener("mouseleave", function () {
+    hoverIdx = null;
+    draw();
+  });
 
   draw();
   window.addEventListener("resize", draw);
   window.addEventListener("smc-theme-changed", draw);
+  window.addEventListener("smc-layout-changed", draw);
 })();
