@@ -137,19 +137,37 @@ def _check_sunpy_env() -> Dict[str, Any]:
         "sunpy_version": None,
         "astropy_version": None,
         "fido_available": False,
+        "error": None,
     }
     try:
         import astropy
         import sunpy
-        import sunpy.map  # noqa: F401
-        from sunpy.net import Fido  # noqa: F401
 
-        info["sunpy_available"] = True
         info["sunpy_version"] = getattr(sunpy, "__version__", None)
         info["astropy_version"] = getattr(astropy, "__version__", None)
+    except Exception as exc:
+        info["error"] = f"{type(exc).__name__}: {exc}"
+        logger.warning("SunPy core import unavailable: %s", info["error"])
+        return info
+
+    errors: List[str] = []
+    try:
+        import sunpy.map  # noqa: F401
+
+        info["sunpy_available"] = True
+    except Exception as exc:
+        errors.append(f"sunpy.map: {type(exc).__name__}: {exc}")
+
+    try:
+        from sunpy.net import Fido  # noqa: F401
+
         info["fido_available"] = True
-    except Exception:
-        pass
+    except Exception as exc:
+        errors.append(f"sunpy.net.Fido: {type(exc).__name__}: {exc}")
+
+    if errors:
+        info["error"] = "; ".join(errors)
+        logger.warning("SunPy environment partial/unavailable: %s", info["error"])
     return info
 
 

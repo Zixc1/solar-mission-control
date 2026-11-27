@@ -103,3 +103,43 @@ class TestReportConsistency(unittest.TestCase):
             self.assertTrue((site_dir / "data" / "history.json").is_file())
             self.assertTrue((site_dir / ".nojekyll").is_file())
             self.assertFalse((site_dir / "telemetry.db").exists())
+
+    def test_imagery_section_formats_sunpy_version_without_vnot_installed(self) -> None:
+        from solar_mission_control.reporting.html_report import _render_imagery_section
+
+        missing_html = _render_imagery_section(
+            {
+                "science_context": {
+                    "sunpy": {
+                        "sunpy_version": None,
+                        "fits_rendered_count": 0,
+                        "quicklook_count": 11,
+                        "jsoc_email_configured": True,
+                        "error": "ModuleNotFoundError: No module named 'reproject'",
+                    }
+                }
+            },
+            [],
+            [],
+        )
+        self.assertIn("<strong>SunPy Engine:</strong> Not installed", missing_html)
+        self.assertNotIn("vnot installed", missing_html)
+        self.assertIn("Status:", missing_html)
+        self.assertIn("reproject", missing_html)
+
+        ready_html = _render_imagery_section(
+            {
+                "science_context": {
+                    "sunpy": {
+                        "sunpy_version": "7.1.2",
+                        "fits_rendered_count": 3,
+                        "quicklook_count": 9,
+                        "jsoc_email_configured": False,
+                    }
+                }
+            },
+            [],
+            [],
+        )
+        self.assertIn("<strong>SunPy Engine:</strong> v7.1.2", ready_html)
+        self.assertNotIn("Status:", ready_html)

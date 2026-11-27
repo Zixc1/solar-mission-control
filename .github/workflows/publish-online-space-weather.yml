@@ -90,7 +90,7 @@ jobs:
           set -euo pipefail
           rm -rf "$RAW_OUTPUT" "$SITE_DIR" "$CACHE_DIR"
           mkdir -p "$RAW_OUTPUT/smc-runtime" "$RAW_OUTPUT/site" "$SITE_DIR"
-          mkdir -p "$CACHE_DIR/home" "$CACHE_DIR/matplotlib" "$CACHE_DIR/xdg-cache" "$CACHE_DIR/xdg-config" "$CACHE_DIR/astropy-config" "$CACHE_DIR/astropy-cache"
+          mkdir -p "$CACHE_DIR/home" "$CACHE_DIR/matplotlib" "$CACHE_DIR/xdg-cache" "$CACHE_DIR/xdg-config" "$CACHE_DIR/astropy-config" "$CACHE_DIR/astropy-cache" "$CACHE_DIR/sunpy-config" "$CACHE_DIR/sunpy-data"
 
       - name: Pull pinned Docker Hub image
         run: |
@@ -112,10 +112,12 @@ jobs:
             --env XDG_CONFIG_HOME=/cache/xdg-config \
             --env ASTROPY_CONFIG_DIR=/cache/astropy-config \
             --env ASTROPY_CACHE_DIR=/cache/astropy-cache \
+            --env SUNPY_CONFIGDIR=/cache/sunpy-config \
+            --env SUNPY_DOWNLOADDIR=/cache/sunpy-data \
             --env MPLBACKEND=Agg \
             --mount type=bind,src="$PWD/$CACHE_DIR",dst=/cache \
             "$SMC_IMAGE" \
-            bash -lc 'python -m solar_mission_control health && python -m solar_mission_control simulate --scenario nominal >/dev/null && python -m solar_mission_control simulate --scenario goes_partial_channels >/dev/null && python -m solar_mission_control simulate --scenario donki_outage >/dev/null' \
+            bash -lc 'python -c "import astropy, sunpy, sunpy.map, reproject; from sunpy.net import Fido, attrs" && python -m solar_mission_control health && python -m solar_mission_control simulate --scenario nominal >/dev/null && python -m solar_mission_control simulate --scenario goes_partial_channels >/dev/null && python -m solar_mission_control simulate --scenario donki_outage >/dev/null' \
             | tee container-check.json
 
       - name: Generate live report and export static site inside container
@@ -138,6 +140,8 @@ jobs:
             --env XDG_CONFIG_HOME=/cache/xdg-config \
             --env ASTROPY_CONFIG_DIR=/cache/astropy-config \
             --env ASTROPY_CACHE_DIR=/cache/astropy-cache \
+            --env SUNPY_CONFIGDIR=/cache/sunpy-config \
+            --env SUNPY_DOWNLOADDIR=/cache/sunpy-data \
             --env MPLBACKEND=Agg \
             --mount type=bind,src="$PWD/$CACHE_DIR",dst=/cache \
             --mount type=bind,src="$PWD/$RAW_OUTPUT",dst=/work \

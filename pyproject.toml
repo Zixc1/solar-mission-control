@@ -30,7 +30,7 @@ async = [
 ]
 science = [
     "astropy>=6.0.0",
-    "sunpy>=5.1.0",
+    "sunpy[map,net,timeseries]>=5.1.0",
     "pandas>=2.1.0",
     "pyarrow>=14.0.0",
     "cdasws>=1.8.0",
@@ -38,13 +38,17 @@ science = [
 ]
 imagery = [
     "astropy>=6.0.0",
-    "sunpy>=5.1.0",
+    "sunpy[image,map,net,visualization]>=5.1.0",
+    "reproject>=0.13.0",
+    "mpl-animators>=1.2.0",
     "scipy>=1.11.0",
     "drms>=0.7.0",
     "zeep>=4.2.0",
     "parfive>=2.0.0",
     "beautifulsoup4>=4.12.0",
     "lxml>=5.0.0",
+    "tqdm>=4.66.0",
+    "python-dateutil>=2.9.0",
 ]
 ml = [
     "onnxruntime>=1.16.0",

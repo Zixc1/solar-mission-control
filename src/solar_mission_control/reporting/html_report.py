@@ -157,15 +157,17 @@ def _render_imagery_section(
     sci = snap.get("science_context") or {}
     sunpy_info = sci.get("sunpy") or {}
     if sunpy_info:
-        sunpy_ver = _esc(sunpy_info.get("sunpy_version") or "not installed")
+        raw_ver = sunpy_info.get("sunpy_version")
+        sunpy_ver = f"v{_esc(raw_ver)}" if raw_ver else "Not installed"
         fits_n = int(sunpy_info.get("fits_rendered_count") or 0)
         ql_n = int(sunpy_info.get("quicklook_count") or 0)
         jsoc_state = "configured" if sunpy_info.get("jsoc_email_configured") else "unset"
+        err_html = f' | <strong>Status:</strong> {_esc(sunpy_info["error"])}' if sunpy_info.get("error") else ""
         banner = (
-            f'<div class="sunpy-summary"><strong>SunPy Engine:</strong> v{sunpy_ver} '
+            f'<div class="sunpy-summary"><strong>SunPy Engine:</strong> {sunpy_ver} '
             f'| <strong>VSO/JSOC FITS Rendered:</strong> {fits_n} '
             f'| <strong>Official Observatory Quicklooks:</strong> {ql_n} '
-            f'| <strong>JSOC Email:</strong> {jsoc_state}</div>'
+            f'| <strong>JSOC Email:</strong> {jsoc_state}{err_html}</div>'
         )
     else:
         banner = '<div class="sunpy-summary">Context-only solar observatory imagery (does not alter operational risk score).</div>'
