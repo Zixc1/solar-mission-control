@@ -14,7 +14,7 @@ from solar_mission_control.domain.snapshots import PublishedState
 from solar_mission_control.orchestration.acquisition_cycle import AcquiredTelemetry
 from solar_mission_control.orchestration.assessment_cycle import AssessmentOutput
 from solar_mission_control.publication.artifact_registry import ArtifactRegistry
-from solar_mission_control.publication.atomic_writer import atomic_write_text
+from solar_mission_control.publication.atomic_writer import atomic_write_json, atomic_write_text
 from solar_mission_control.publication.snapshot_builder import build_report_snapshot
 from solar_mission_control.publication.snapshot_store import SnapshotStore
 from solar_mission_control.reporting.html_report import render_html_dashboard
@@ -26,6 +26,9 @@ from solar_mission_control.streaming.event_bus import EventBus
 from solar_mission_control.streaming.state_changes import detect_state_changes
 from solar_mission_control.visualization.interactive_timeline import write_interactive_timeline
 from solar_mission_control.visualization.plots import (
+    plot_active_regions,
+    plot_cmes,
+    plot_f107,
     plot_geomagnetic,
     plot_protons,
     plot_risk_timeline,
@@ -97,14 +100,18 @@ class PublicationCycle:
 
         def _write_artifacts(stage_dir: Path, reg: ArtifactRegistry) -> None:
             plates = PlateRegistry()
+            manifest_plates: list[PlateRecord] = []
             if self.config.publication.include_plots:
                 fig_dir = stage_dir / "figures"
-                for key, title, path in (
-                    ("xray", "GOES X-Ray Flux", plot_xray(acquired.xray, fig_dir / "xray_flux.png")),
-                    ("protons", "GOES Proton Flux", plot_protons(acquired.protons, fig_dir / "proton_flux.png")),
-                    ("solar_wind", "L1 Solar Wind", plot_solar_wind(assessed.cleaned_solar_wind, fig_dir / "solar_wind.png")),
-                    ("geomagnetic", "Geomagnetic Indices", plot_geomagnetic(acquired.kp, acquired.dst, fig_dir / "geomagnetic.png")),
-                    ("risk_timeline", "Operational Risk Timeline", plot_risk_timeline(assessed.timeline, fig_dir / "risk_timeline.png")),
+                for key, title, caption, path in (
+                    ("xray", "GOES X-Ray Flux", "Primary 0.1-0.8 nm and 0.05-0.4 nm solar X-ray channels.", plot_xray(acquired.xray, fig_dir / "xray_flux.png")),
+                    ("protons", "GOES Proton Flux", "GOES >=10 MeV integral proton flux against the S1 (10 pfu) radiation storm threshold.", plot_protons(acquired.protons, fig_dir / "proton_flux.png")),
+                    ("solar_wind", "L1 Solar Wind", "Recommended L1 solar wind speed and IMF Bz / |B| telemetry.", plot_solar_wind(assessed.cleaned_solar_wind, fig_dir / "solar_wind.png")),
+                    ("geomagnetic", "Geomagnetic Indices", "Planetary Kp index and Kyoto Dst ring current index.", plot_geomagnetic(acquired.kp, acquired.dst, fig_dir / "geomagnetic.png")),
+                    ("risk_timeline", "Operational Risk Timeline", "Hourly operational risk score preserving missing-data gaps.", plot_risk_timeline(assessed.timeline, fig_dir / "risk_timeline.png")),
+                    ("active_regions", "Solar Active Regions", "Top NOAA solar active regions by sunspot area [msh].", plot_active_regions(acquired.active_regions, fig_dir / "active_regions.png")),
+                    ("cmes", "DONKI CME Kinematics", "Coronal mass ejection speeds highlighting Earth-directed events.", plot_cmes(acquired.events.get("cmes") or [], fig_dir / "cme_kinematics.png")),
+                    ("f107", "F10.7 cm Solar Radio Flux", "10.7 cm solar radio flux [sfu].", plot_f107(acquired.f107, fig_dir / "f107_flux.png")),
                 ):
                     if path is not None and path.is_file():
                         reg.register_file(f"figure_{key}", path)
@@ -114,8 +121,59 @@ class PublicationCycle:
                                 title=title,
                                 relative_path=f"/releases/{pub_id}/figures/{path.name}",
                                 observation_time_utc=snapshot.generated_at,
+                                category="figure",
+                                caption=caption,
                             )
                         )
+                        manifest_plates.append(
+                            PlateRecord(
+                                key=key,
+                                title=title,
+                                relative_path=f"figures/{path.name}",
+                                observation_time_utc=snapshot.generated_at,
+                                category="figure",
+                                caption=caption,
+                            )
+                        )
+
+            if self.config.publication.include_images and acquired.imagery_plates:
+                img_dir = stage_dir / "images"
+                img_dir.mkdir(parents=True, exist_ok=True)
+                for item in acquired.imagery_plates:
+                    src_img = Path(str(item.get("staged_path") or ""))
+                    if not src_img.is_file() or src_img.suffix.lower() not in {".png", ".jpg", ".jpeg", ".webp", ".gif"}:
+                        continue
+                    dst_img = img_dir / src_img.name
+                    shutil.copy2(src_img, dst_img)
+                    reg.register_file(f"image_{item['key']}", dst_img)
+                    plates.add(
+                        PlateRecord(
+                            key=str(item["key"]),
+                            title=str(item["title"]),
+                            relative_path=f"/releases/{pub_id}/images/{dst_img.name}",
+                            observation_time_utc=item.get("observation_time_utc"),
+                            context_only=True,
+                            category=str(item.get("category") or "imagery"),
+                            caption=str(item.get("caption") or ""),
+                            source=str(item.get("source") or ""),
+                        )
+                    )
+                    manifest_plates.append(
+                        PlateRecord(
+                            key=str(item["key"]),
+                            title=str(item["title"]),
+                            relative_path=f"images/{dst_img.name}",
+                            observation_time_utc=item.get("observation_time_utc"),
+                            context_only=True,
+                            category=str(item.get("category") or "imagery"),
+                            caption=str(item.get("caption") or ""),
+                            source=str(item.get("source") or ""),
+                        )
+                    )
+
+            plates_manifest_path = stage_dir / "plates_manifest.json"
+            atomic_write_json(plates_manifest_path, [p.to_dict() for p in manifest_plates])
+            reg.register_file("plates_manifest", plates_manifest_path)
 
             if self.config.publication.write_text:
                 txt_path = stage_dir / "report.txt"
@@ -131,7 +189,7 @@ class PublicationCycle:
                 reg.register_file("index_html", html_path)
 
             if self.config.publication.write_pdf:
-                pdf_path = write_pdf_report(snapshot, stage_dir / "report.pdf")
+                pdf_path = write_pdf_report(snapshot, stage_dir / "report.pdf", plates=manifest_plates, base_dir=stage_dir)
                 if pdf_path is not None and pdf_path.is_file():
                     reg.register_file("report_pdf", pdf_path)
 

@@ -53,24 +53,55 @@
       <div class="diagnostics-grid">{diagnostics_section}</div>
     </section>
 
+    <section id="events-section" class="panel" aria-labelledby="ev-heading">
+      <h2 id="ev-heading">4. Recent Solar Events &amp; CMEs (NASA DONKI)</h2>
+      {events_section}
+    </section>
+
     <section id="incidents-section" class="panel" aria-labelledby="inc-heading">
       <h2 id="inc-heading">Active Alert Incidents</h2>
       <div class="cards-grid">{incident_cards}</div>
     </section>
 
     <section id="figures-section" class="panel" aria-labelledby="fig-heading">
-      <h2 id="fig-heading">Diagnostic Figures &amp; Imagery Plates</h2>
+      <h2 id="fig-heading">5. Diagnostic Figures &amp; Interactive Risk Timeline</h2>
+      {interactive_section}
       <div class="plates-grid">{plates_section}</div>
     </section>
+
+    <section id="imagery-section" class="panel" aria-labelledby="img-heading">
+      <h2 id="img-heading">6. Solar Disc, Corona &amp; SunPy Observatory Imagery</h2>
+      {imagery_section}
+    </section>
+
     {download_section}
+
+    <section id="full-report-section" class="panel" aria-labelledby="rep-heading">
+      <h2 id="rep-heading">7. Full Operational Text Report</h2>
+      {text_report_section}
+    </section>
   </main>
 
+  <div id="image-modal" class="modal" role="dialog" aria-modal="true" aria-hidden="true" aria-labelledby="modal-title">
+    <div class="modal-panel">
+      <div class="modal-bar">
+        <div>
+          <strong id="modal-title"></strong>
+          <div id="modal-meta" class="meta-item"></div>
+        </div>
+        <button id="modal-close" type="button" class="btn-secondary">Close</button>
+      </div>
+      <img id="modal-image" src="" alt="Expanded scientific plate">
+    </div>
+  </div>
+
   <footer role="contentinfo" class="footer">
-    <p>Run ID: <code>{run_id}</code> | Author: Ahmed.A.E (ahmed.abdo@science.tanta.edu.eg)</p>
+    <p>Run ID: <code>{run_id}</code> | Author: Ahmed.A.E (<a href="mailto:ahmed.abdo@science.tanta.edu.eg">ahmed.abdo@science.tanta.edu.eg</a>)</p>
   </footer>
   <script src="{asset_prefix}static/js/sse_client.js" defer></script>
   <script src="{asset_prefix}static/js/provenance.js" defer></script>
   <script src="{asset_prefix}static/js/theme.js" defer></script>
+  <script src="{asset_prefix}static/js/downloads.js" defer></script>
   <script src="{asset_prefix}static/js/dashboard.js" defer></script>
 </body>
 </html>

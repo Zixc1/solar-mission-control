@@ -13,10 +13,12 @@ from solar_mission_control.reporting.plate_registry import PlateRecord
 from solar_mission_control.reporting.sections import (
     build_conditions_section,
     build_diagnostics_section,
+    build_events_section,
     build_executive_section,
     build_forecast_section,
     build_quality_section,
 )
+from solar_mission_control.reporting.text_report import render_text_report
 
 
 def _load_template(rel_path: str) -> str:
@@ -28,6 +30,95 @@ def _load_template(rel_path: str) -> str:
 
 def _esc(val: Any) -> str:
     return html.escape("" if val is None else str(val), quote=True)
+
+
+def _render_plate_card(p: PlateRecord) -> str:
+    obs = _esc(p.observation_time_utc or "N/A")
+    src = _esc(p.source or "Operational Pipeline")
+    cap_html = f"<p class='plate-caption'>{_esc(p.caption)}</p>" if p.caption else ""
+    cat = _esc(p.category or "figure")
+    src_path = _esc(p.relative_path)
+    title = _esc(p.title)
+    return (
+        f"<figure class='card plate-card' data-category='{cat}'>"
+        f"<figcaption><div class='plate-header'><strong>{title}</strong>"
+        f"<span class='badge status-valid'>{cat.upper()}</span></div>"
+        f"<div class='plate-meta'>Obs: {obs} | Source: {src}</div></figcaption>"
+        f"<button type='button' class='image-btn open-image' data-src='{src_path}' data-title='{title}' data-meta='Obs: {obs} | Source: {src}' aria-label='Expand {title}'>"
+        f"<img src='{src_path}' alt='{title}' loading='lazy'></button>"
+        f"{cap_html}</figure>"
+    )
+
+
+def _render_events_section(snap: Dict[str, Any]) -> str:
+    evs = build_events_section(snap)
+    raw = evs["events"]
+    summary_cards = (
+        "<div class='events-summary-grid'>"
+        f"<div class='card'><h3>Solar Flares</h3><div class='card-value'>{evs['flare_count']}</div></div>"
+        f"<div class='card'><h3>CMEs</h3><div class='card-value'>{evs['cme_count']}</div></div>"
+        f"<div class='card'><h3>Geomagnetic Storms</h3><div class='card-value'>{evs['storm_count']}</div></div>"
+        f"<div class='card'><h3>IP Shocks / SEPs</h3><div class='card-value'>{evs['shock_count']} / {evs['sep_count']}</div></div>"
+        "</div>"
+    )
+    rows_html: List[str] = []
+    for f in (raw.get("flares") or [])[:5]:
+        rows_html.append(
+            f"<tr><td>Flare</td><td>{_esc(f.get('peak_time') or f.get('begin_time') or 'N/A')}</td>"
+            f"<td><strong>{_esc(f.get('class_type') or 'Flare')}</strong></td>"
+            f"<td>{_esc(f.get('source_location') or '')} AR {_esc(f.get('active_region') or '-')}</td></tr>"
+        )
+    for c in (raw.get("cmes") or [])[:8]:
+        earth = "Earth-Directed" if c.get("is_earth_directed") else "Off-Axis"
+        sp = format_number(c.get("speed_kms"), ".0f")
+        rows_html.append(
+            f"<tr><td>CME</td><td>{_esc(c.get('start_time') or 'N/A')}</td>"
+            f"<td><strong>{sp} km/s</strong> ({_esc(earth)})</td>"
+            f"<td>{_esc((c.get('note') or c.get('activity_id') or '')[:95])}</td></tr>"
+        )
+    table_html = (
+        "<div class='table-wrap'><table class='events-table'><thead><tr>"
+        "<th>Type</th><th>Time (UTC)</th><th>Magnitude / Speed</th><th>Notes / Location</th>"
+        f"</tr></thead><tbody>{''.join(rows_html)}</tbody></table></div>"
+        if rows_html
+        else "<p class='muted'>No flares or CME events recorded in the current lookback window.</p>"
+    )
+    return summary_cards + table_html
+
+
+def _render_imagery_section(snap: Dict[str, Any], imagery_plates: Sequence[PlateRecord]) -> str:
+    sci = snap.get("science_context") or {}
+    sunpy_info = sci.get("sunpy") or {}
+    if sunpy_info:
+        sunpy_ver = _esc(sunpy_info.get("sunpy_version") or "not installed")
+        fits_n = int(sunpy_info.get("fits_rendered_count") or 0)
+        ql_n = int(sunpy_info.get("quicklook_count") or 0)
+        jsoc_state = "configured" if sunpy_info.get("jsoc_email_configured") else "unset"
+        banner = (
+            f"<div class='sunpy-summary'><strong>SunPy Engine:</strong> v{sunpy_ver} "
+            f"| <strong>VSO/JSOC FITS Rendered:</strong> {fits_n} "
+            f"| <strong>Official Observatory Quicklooks:</strong> {ql_n} "
+            f"| <strong>JSOC Email:</strong> {jsoc_state}</div>"
+        )
+    else:
+        banner = "<div class='sunpy-summary'>Context-only solar observatory imagery (does not alter operational risk score).</div>"
+
+    filter_bar = (
+        "<div class='filter-bar' role='group' aria-label='Solar imagery filters'>"
+        "<button type='button' class='filter-btn active' data-filter='all'>All</button>"
+        "<button type='button' class='filter-btn' data-filter='sdo'>SDO</button>"
+        "<button type='button' class='filter-btn' data-filter='lasco'>LASCO</button>"
+        "<button type='button' class='filter-btn' data-filter='stereo'>STEREO-A</button>"
+        "<button type='button' class='filter-btn' data-filter='aurora'>Aurora</button>"
+        "<button type='button' class='filter-btn' data-filter='synoptic'>Synoptic</button>"
+        "</div>"
+    )
+    cards = (
+        f"<div class='plates-grid imagery-grid'>{''.join(_render_plate_card(p) for p in imagery_plates)}</div>"
+        if imagery_plates
+        else "<p class='muted'>No solar observatory imagery attached to this cycle (enable live network report or check SunPy/quicklook availability).</p>"
+    )
+    return banner + filter_bar + cards
 
 
 def render_html_dashboard(
@@ -153,15 +244,24 @@ def render_html_dashboard(
     else:
         incident_cards_html = "<p class='muted'>No active operational alert incidents.</p>"
 
+    figure_plates = [p for p in plates if (p.category or "figure") == "figure"]
+    imagery_plates = [p for p in plates if (p.category or "figure") != "figure"]
+
     plates_html = (
-        "\n".join(
-            f"<figure class='card'><figcaption><strong>{_esc(p.title)}</strong> "
-            f"(Obs: {_esc(p.observation_time_utc or 'N/A')})</figcaption>"
-            f"<img src='{_esc(p.relative_path)}' alt='{_esc(p.title)}' loading='lazy'></figure>"
-            for p in plates
-        )
-        if plates
+        "\n".join(_render_plate_card(p) for p in figure_plates)
+        if figure_plates
         else "<p class='muted'>No figures generated for this cycle.</p>"
+    )
+    interactive_html = (
+        f"<iframe src='{_esc(asset_prefix)}interactive_timeline.html' class='interactive-frame' title='Interactive Operational Risk Timeline' loading='lazy'></iframe>"
+        if static_mode
+        else ""
+    )
+    events_html = _render_events_section(snap)
+    imagery_html = _render_imagery_section(snap, imagery_plates)
+    text_report_html = (
+        f"<details class='full-report'><summary>Open Complete Text Report</summary>"
+        f"<pre>{_esc(render_text_report(snap))}</pre></details>"
     )
 
     risk_level = str(exec_sec["level"])
@@ -179,13 +279,30 @@ def render_html_dashboard(
         download_section = (
             f'<section id="report-download" class="panel" aria-labelledby="dl-heading">\n'
             f'  <h2 id="dl-heading">Download Comprehensive PDF Report</h2>\n'
-            f'  <form action="{ep_esc}" method="POST" data-report-file="{file_esc}">\n'
-            f'    <label for="dl-email">Operator / Researcher Email (optional): </label>\n'
-            f'    <input id="dl-email" type="email" name="email" placeholder="name@example.org">\n'
+            f'  <form id="download-form" class="download-form" action="{ep_esc}" method="POST" data-download-endpoint="{ep_esc}" data-report-file="{file_esc}">\n'
+            f'    <div class="form-row">\n'
+            f'      <label for="download-email">Operator / Researcher Email: </label>\n'
+            f'      <input id="download-email" type="email" name="email" autocomplete="email" required maxlength="254" placeholder="name@example.org">\n'
+            f'    </div>\n'
+            f'    <label class="consent-row" for="download-consent">\n'
+            f'      <input id="download-consent" type="checkbox" name="consent" value="yes" required>\n'
+            f'      <span>I consent to my email being recorded by the site owner for this PDF report download.</span>\n'
+            f'    </label>\n'
+            f'    <input type="hidden" name="subject" value="Solar Mission Control full report download">\n'
+            f'    <input type="hidden" name="recipient_reference" value="ahmed.abdo@science.tanta.edu.eg">\n'
             f'    <input type="hidden" name="report_file" value="{file_esc}">\n'
-            f'    <button type="submit">Request / Log PDF Download</button>\n'
+            f'    <input type="text" name="company" tabindex="-1" autocomplete="off" class="sr-honeypot" aria-hidden="true">\n'
+            f'    <div class="form-actions">\n'
+            f'      <button id="download-submit" type="submit" class="btn-primary">Record Email &amp; Download PDF</button>\n'
+            f'    </div>\n'
+            f'    <div id="download-status" class="download-status" role="status" aria-live="polite"></div>\n'
             f'  </form>\n'
-            f'  <p><a href="{file_esc}" download>Direct PDF Download ({file_esc})</a> | <a href="report_snapshot.json">Snapshot JSON</a></p>\n'
+            f'  <div class="action-links">\n'
+            f'    <a class="action-link" href="{file_esc}" download>Direct PDF Download ({file_esc})</a>\n'
+            f'    <a class="action-link" href="report_snapshot.json">Snapshot JSON</a>\n'
+            f'    <a class="action-link" href="interactive_timeline.html">Interactive Risk Timeline</a>\n'
+            f'    <a class="action-link" href="report.txt">Full Text Report</a>\n'
+            f'  </div>\n'
             f'</section>'
         )
 
@@ -203,9 +320,13 @@ def render_html_dashboard(
         condition_cards=condition_cards_html,
         forecast_section="\n".join(fc_items),
         diagnostics_section=diag_html,
+        events_section=events_html,
         incident_cards=incident_cards_html,
+        interactive_section=interactive_html,
         plates_section=plates_html,
+        imagery_section=imagery_html,
         download_section=download_section,
+        text_report_section=text_report_html,
         run_id=_esc(snap.get("run_id")),
     )
 

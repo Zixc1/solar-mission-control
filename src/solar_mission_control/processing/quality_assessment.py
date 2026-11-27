@@ -122,35 +122,56 @@ def build_measurements(
             quality_flags=("MISSING_10MEV_CHANNEL",) if has_any_pr else ("NO_DATA",),
         )
 
-    # 3. Solar Wind (speed, density, bz, bt)
+    # 3. Solar Wind (per-channel latest finite selection so mag-only rows don't invalidate plasma)
     if solar_wind:
-        latest_sw = max(solar_wind, key=lambda s: s.timestamp)
-        fr = evaluate_freshness(latest_sw.timestamp, risk_cfg.max_solar_wind_age_seconds, now)
-        obs_iso = timestamp_iso(latest_sw.timestamp)
-        dflags = _despike_flags(despike_edits, latest_sw.source, obs_iso)
-        for m_key, spec_key, val in (
-            ("solar_wind_speed", "solar_wind_speed", latest_sw.speed),
-            ("solar_wind_density", "solar_wind_density", latest_sw.density),
-            ("imf_bz", "imf_bz", latest_sw.bz),
-            ("imf_bt", "imf_bt", latest_sw.bt),
+        latest_any = max(solar_wind, key=lambda s: s.timestamp)
+        for m_key, spec_key, attr in (
+            ("solar_wind_speed", "solar_wind_speed", "speed"),
+            ("solar_wind_density", "solar_wind_density", "density"),
+            ("imf_bz", "imf_bz", "bz"),
+            ("imf_bt", "imf_bt", "bt"),
         ):
             spec = MEASUREMENT_SPECS[spec_key]
-            finite = is_finite_number(val)
-            out[m_key] = Measurement(
-                name=m_key,
-                value=float(val) if finite else None,
-                units=spec.unit,
-                source=latest_sw.source,
-                product="solar_wind",
-                observation_time=obs_iso,
-                retrieved_at=latest_sw.retrieved_at,
-                provider_issued_at=latest_sw.provider_issued_at,
-                coordinate_frame=spec.coordinate_frame,
-                quality_status=fr.status.value if finite else QualityStatus.INVALID.value,
-                quality_flags=dflags if finite else dflags + ("NON_FINITE",),
-                age_seconds=fr.age_seconds,
-                payload_hash=latest_sw.payload_hash,
-            )
+            valid_rows = [s for s in solar_wind if is_finite_number(getattr(s, attr))]
+            if valid_rows:
+                latest_ch = max(valid_rows, key=lambda s: s.timestamp)
+                fr = evaluate_freshness(latest_ch.timestamp, risk_cfg.max_solar_wind_age_seconds, now)
+                obs_iso = timestamp_iso(latest_ch.timestamp)
+                dflags = _despike_flags(despike_edits, latest_ch.source, obs_iso)
+                out[m_key] = Measurement(
+                    name=m_key,
+                    value=float(getattr(latest_ch, attr)),
+                    units=spec.unit,
+                    source=latest_ch.source,
+                    product="solar_wind",
+                    observation_time=obs_iso,
+                    retrieved_at=latest_ch.retrieved_at,
+                    provider_issued_at=latest_ch.provider_issued_at,
+                    coordinate_frame=spec.coordinate_frame,
+                    quality_status=fr.status.value,
+                    quality_flags=dflags,
+                    age_seconds=fr.age_seconds,
+                    payload_hash=latest_ch.payload_hash,
+                )
+            else:
+                fr_any = evaluate_freshness(latest_any.timestamp, risk_cfg.max_solar_wind_age_seconds, now)
+                obs_iso_any = timestamp_iso(latest_any.timestamp)
+                dflags_any = _despike_flags(despike_edits, latest_any.source, obs_iso_any)
+                out[m_key] = Measurement(
+                    name=m_key,
+                    value=None,
+                    units=spec.unit,
+                    source=latest_any.source,
+                    product="solar_wind",
+                    observation_time=obs_iso_any,
+                    retrieved_at=latest_any.retrieved_at,
+                    provider_issued_at=latest_any.provider_issued_at,
+                    coordinate_frame=spec.coordinate_frame,
+                    quality_status=QualityStatus.INVALID.value,
+                    quality_flags=dflags_any + ("NON_FINITE",),
+                    age_seconds=fr_any.age_seconds,
+                    payload_hash=latest_any.payload_hash,
+                )
     else:
         for m_key, spec_key in (
             ("solar_wind_speed", "solar_wind_speed"),

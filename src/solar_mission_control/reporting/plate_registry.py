@@ -13,7 +13,9 @@ class PlateRecord:
     relative_path: str
     observation_time_utc: Optional[str] = None
     context_only: bool = False
-    category: str = "figure"  # figure | imagery | science_context
+    category: str = "figure"  # figure | imagery | sdo | lasco | stereo | aurora | synoptic | science_context
+    caption: str = ""
+    source: str = ""
 
     def to_dict(self) -> Dict[str, Any]:
         return asdict(self)

@@ -80,7 +80,7 @@ class RiskConfig:
     max_xray_age_seconds: int = 1800
     max_proton_age_seconds: int = 1800
     max_solar_wind_age_seconds: int = 3600
-    max_kp_age_seconds: int = 14400
+    max_kp_age_seconds: int = 25200
     max_dst_age_seconds: int = 14400
 
 

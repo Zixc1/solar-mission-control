@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 DONKI_BASE = "https://api.nasa.gov/DONKI"
+DONKI_CCMC_BASE = "https://ccmc.gsfc.nasa.gov/DONKI-API/get"
 
 DONKI_ENDPOINTS = {
     "FLR": f"{DONKI_BASE}/FLR",
@@ -15,5 +16,7 @@ DONKI_ENDPOINTS = {
     "WSAEnlilSimulations": f"{DONKI_BASE}/WSAEnlilSimulations",
     "notifications": f"{DONKI_BASE}/notifications",
 }
+
+DONKI_CCMC_ENDPOINTS = {k: f"{DONKI_CCMC_BASE}/{k}" for k in DONKI_ENDPOINTS}
 
 DONKI_CORE_ENDPOINTS = ("FLR", "CME", "GST")

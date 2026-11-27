@@ -47,7 +47,7 @@ def build_risk_timeline(
         pr_v = _nearest_value(pr_map, hr, 3600)
         sp_v = _nearest_value(sw_speed_map, hr, 3600)
         bz_v = _nearest_value(sw_bz_map, hr, 3600)
-        kp_v = _nearest_value(kp_map, hr, 10800)
+        kp_v = _nearest_value(kp_map, hr, 18000)
 
         xr_s = round(max(0.0, min(100.0, (math.log10(xr_v) + 7.2) * 24.0)), 1) if xr_v is not None else None
         pr_s = round(max(5.0, min(100.0, 20.0 * math.log10(max(1.0, pr_v)) + 15.0)), 1) if pr_v is not None else None

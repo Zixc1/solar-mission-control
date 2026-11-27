@@ -102,7 +102,14 @@ class SolarMissionControlApp:
         )
 
         self.acquisition_cycle = AcquisitionCycle(
-            self.config, self.telemetry_db, self.noaa, self.donki, self.psp, metrics=self.metrics
+            self.config,
+            self.telemetry_db,
+            self.noaa,
+            self.donki,
+            self.psp,
+            metrics=self.metrics,
+            science_cache_dir=self.private_dir / "science_cache",
+            network_enabled=network_enabled,
         )
         self.assessment_cycle = AssessmentCycle(self.config, self.telemetry_db, metrics=self.metrics)
         self.forecast_cycle = ForecastCycle(self.nowcasting, metrics=self.metrics)
@@ -133,7 +140,9 @@ class SolarMissionControlApp:
         rid = run_id or f"run-{utcnow().strftime('%Y%m%dT%H%M%SZ')}-{uuid.uuid4().hex[:8]}"
         acquired = self.acquisition_cycle.run_core()
         if include_science_context:
-            acquired.science_context = self.acquisition_cycle.run_science_context()
+            ctx, plates = self.acquisition_cycle.run_science_context()
+            acquired.science_context = ctx
+            acquired.imagery_plates = plates
         self.last_acquired = acquired
         return self.assess_and_publish(acquired, run_id=rid, dry_run_alerts=dry_run_alerts)
 

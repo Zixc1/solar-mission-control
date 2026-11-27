@@ -6,9 +6,9 @@ from datetime import timedelta
 from typing import Any, Callable, Dict, List
 
 from solar_mission_control.core.clock import utcnow
-from solar_mission_control.domain.enums import ProductStatus
+from solar_mission_control.domain.enums import ProductStatus, TransportStatus
 from solar_mission_control.providers.base import ProviderAdapter
-from solar_mission_control.providers.donki.endpoints import DONKI_ENDPOINTS
+from solar_mission_control.providers.donki.endpoints import DONKI_CCMC_ENDPOINTS, DONKI_ENDPOINTS
 from solar_mission_control.providers.donki.health import DonkiHealthSummary, classify_donki_health
 from solar_mission_control.providers.donki.parsers import (
     parse_cme_analyses,
@@ -50,12 +50,17 @@ class DonkiProvider(ProviderAdapter):
         self.last_health: DonkiHealthSummary = DonkiHealthSummary(status="UNAVAILABLE", all_core_failed=True)
 
     def fetch_endpoint(self, endpoint: str, start_date: str, end_date: str) -> ProductResult[List[Any]]:
-        url = DONKI_ENDPOINTS[endpoint]
-        params = {"startDate": start_date, "endDate": end_date, "api_key": self.api_key}
-        fetch = self.client.fetch_json(url, provider="donki", product=endpoint, params=params)
+        ccmc_url = DONKI_CCMC_ENDPOINTS[endpoint]
+        ccmc_params = {"startDate": start_date, "endDate": end_date}
+        fetch = self.client.fetch_json(ccmc_url, provider="donki", product=endpoint, params=ccmc_params)
+        if fetch.status == TransportStatus.HTTP_ERROR:
+            api_url = DONKI_ENDPOINTS[endpoint]
+            api_params = {"startDate": start_date, "endDate": end_date, "api_key": self.api_key}
+            fetch = self.client.fetch_json(api_url, provider="donki", product=endpoint, params=api_params)
         if not fetch.ok:
             return ProductResult.from_transport_failure("donki", endpoint, fetch, [])
-        ok_schema, rows, err = validate_donki_list(fetch.data, endpoint)
+        raw_data = [] if (fetch.data is None or fetch.data == "") else fetch.data
+        ok_schema, rows, err = validate_donki_list(raw_data, endpoint)
         if not ok_schema:
             return ProductResult(
                 provider="donki",

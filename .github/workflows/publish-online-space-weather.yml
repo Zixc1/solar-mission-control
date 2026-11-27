@@ -40,17 +40,25 @@ jobs:
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.sha }}
 
       - name: Select Docker image
         id: image
         shell: bash
         env:
           INPUT_IMAGE: ${{ github.event.inputs.image }}
+          EVENT_NAME: ${{ github.event_name }}
+          WORKFLOW_RUN_SHA: ${{ github.event.workflow_run.head_sha }}
         run: |
           set -euo pipefail
           IMAGE="$INPUT_IMAGE"
           if [ -z "$IMAGE" ]; then
-            IMAGE="$DEFAULT_SMC_IMAGE"
+            if [ "$EVENT_NAME" = "workflow_run" ] && [ -n "$WORKFLOW_RUN_SHA" ]; then
+              IMAGE="zixc1/solar-mission-control:${WORKFLOW_RUN_SHA}"
+            else
+              IMAGE="$DEFAULT_SMC_IMAGE"
+            fi
           fi
           case "$IMAGE" in
             zixc1/solar-mission-control:*|zixc1/solar-mission-control@sha256:*) ;;
@@ -146,6 +154,7 @@ jobs:
           test -s "$SITE_DIR/solar_mission_control_report.pdf"
           grep -Fq 'data-report-file="solar_mission_control_report.pdf"' "$SITE_DIR/index.html"
           grep -Fq "$REPORT_DOWNLOAD_FORM_ENDPOINT" "$SITE_DIR/index.html"
+          grep -Fq 'name="consent"' "$SITE_DIR/index.html"
           if find "$SITE_DIR" -type f \( \
               -name '*.db' -o -name '*.db-*' -o \
               -name '*.sqlite' -o -name '*.sqlite3' -o \

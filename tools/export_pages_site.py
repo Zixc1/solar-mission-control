@@ -20,7 +20,68 @@ _ALLOWED_RELEASE_FILES = (
     "report.pdf",
     "interactive_timeline.html",
     "publication_manifest.json",
+    "plates_manifest.json",
 )
+_SAFE_IMAGE_EXTENSIONS = {".png", ".jpg", ".jpeg", ".webp", ".gif"}
+
+
+def _load_release_plates(release_dir: Path, out_root: Path, snapshot: dict) -> List[PlateRecord]:
+    manifest_path = release_dir / "plates_manifest.json"
+    plates: List[PlateRecord] = []
+    if manifest_path.is_file():
+        try:
+            raw_items = json.loads(manifest_path.read_text(encoding="utf-8"))
+            if isinstance(raw_items, list):
+                for item in raw_items:
+                    if not isinstance(item, dict):
+                        continue
+                    rel = str(item.get("relative_path") or "").lstrip("./")
+                    if not rel or not (out_root / rel).is_file():
+                        continue
+                    plates.append(
+                        PlateRecord(
+                            key=str(item.get("key") or Path(rel).stem),
+                            title=str(item.get("title") or Path(rel).stem),
+                            relative_path=rel,
+                            observation_time_utc=item.get("observation_time_utc") or snapshot.get("generated_at"),
+                            context_only=bool(item.get("context_only", False)),
+                            category=str(item.get("category") or ("figure" if rel.startswith("figures/") else "imagery")),
+                            caption=str(item.get("caption") or ""),
+                            source=str(item.get("source") or ""),
+                        )
+                    )
+                if plates:
+                    return plates
+        except (OSError, ValueError):
+            plates = []
+
+    fig_dst = out_root / "figures"
+    if fig_dst.is_dir():
+        for img in sorted(fig_dst.glob("*.png")):
+            plates.append(
+                PlateRecord(
+                    key=img.stem,
+                    title=img.stem.replace("_", " ").title(),
+                    relative_path=f"figures/{img.name}",
+                    observation_time_utc=snapshot.get("generated_at"),
+                    category="figure",
+                )
+            )
+    img_dst = out_root / "images"
+    if img_dst.is_dir():
+        for img in sorted(img_dst.iterdir()):
+            if img.is_file() and img.suffix.lower() in _SAFE_IMAGE_EXTENSIONS:
+                plates.append(
+                    PlateRecord(
+                        key=img.stem,
+                        title=img.stem.replace("_", " ").title(),
+                        relative_path=f"images/{img.name}",
+                        observation_time_utc=snapshot.get("generated_at"),
+                        context_only=True,
+                        category="imagery",
+                    )
+                )
+    return plates
 
 
 def export_pages_site(published_dir: str | Path, out_dir: str | Path) -> Path:
@@ -63,20 +124,19 @@ def export_pages_site(published_dir: str | Path, out_dir: str | Path) -> Path:
     if (out_root / "report.pdf").is_file() and dl_file != "report.pdf":
         shutil.copy2(out_root / "report.pdf", out_root / dl_file)
 
-    plates: List[PlateRecord] = []
     fig_src = release_dir / "figures"
     if fig_src.is_dir():
-        fig_dst = out_root / "figures"
-        shutil.copytree(fig_src, fig_dst, dirs_exist_ok=True)
-        for img in sorted(fig_dst.glob("*.png")):
-            plates.append(
-                PlateRecord(
-                    key=img.stem,
-                    title=img.stem.replace("_", " ").title(),
-                    relative_path=f"figures/{img.name}",
-                    observation_time_utc=snapshot.get("generated_at"),
-                )
-            )
+        shutil.copytree(fig_src, out_root / "figures", dirs_exist_ok=True)
+
+    img_src = release_dir / "images"
+    if img_src.is_dir():
+        img_dst = out_root / "images"
+        img_dst.mkdir(parents=True, exist_ok=True)
+        for img_file in sorted(img_src.iterdir()):
+            if img_file.is_file() and img_file.suffix.lower() in _SAFE_IMAGE_EXTENSIONS:
+                shutil.copy2(img_file, img_dst / img_file.name)
+
+    plates = _load_release_plates(release_dir, out_root, snapshot)
 
     html_doc = render_html_dashboard(
         snapshot,

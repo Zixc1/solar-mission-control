@@ -1,3 +1,5 @@
+import json
+import os
 import tempfile
 import unittest
 from datetime import datetime, timedelta, timezone
@@ -53,9 +55,25 @@ class TestReportConsistency(unittest.TestCase):
 
             store = SnapshotStore(pub_dir, priv_dir / "staging")
             store.publish(snap, "pub-pages", cfg.configuration_hash())
-            import os
+            rel_dir = Path(td) / "published" / "releases" / "pub-pages"
             from solar_mission_control.reporting.pdf_report import write_pdf_report as _wpdf
-            _wpdf(snap, Path(td) / "published" / "releases" / "pub-pages" / "report.pdf")
+            _wpdf(snap, rel_dir / "report.pdf")
+            (rel_dir / "images").mkdir(parents=True, exist_ok=True)
+            (rel_dir / "images" / "sdo_aia_193.png").write_bytes(b"\x89PNG\r\n\x1a\n")
+            (rel_dir / "images" / "leaked.fits").write_text("SHOULD_NOT_EXPORT", encoding="utf-8")
+            (rel_dir / "plates_manifest.json").write_text(
+                json.dumps([{
+                    "key": "sdo_aia_193",
+                    "title": "SDO/AIA 193 A (Corona)",
+                    "relative_path": "images/sdo_aia_193.png",
+                    "observation_time_utc": now.isoformat(),
+                    "context_only": True,
+                    "category": "sdo",
+                    "caption": "Test plate",
+                    "source": "SunPy Fido / VSO FITS",
+                }]),
+                encoding="utf-8",
+            )
             orig_ep = os.environ.get("REPORT_DOWNLOAD_FORM_ENDPOINT")
             os.environ["REPORT_DOWNLOAD_FORM_ENDPOINT"] = "https://formspree.io/f/mqpebbqq"
             try:
@@ -67,9 +85,14 @@ class TestReportConsistency(unittest.TestCase):
                     os.environ["REPORT_DOWNLOAD_FORM_ENDPOINT"] = orig_ep
             page_html = (site_dir / "index.html").read_text(encoding="utf-8")
             self.assertIn("./static/css/dashboard.css", page_html)
+            self.assertIn("./static/js/downloads.js", page_html)
             self.assertIn('data-static-mode="true"', page_html)
             self.assertIn('data-report-file="solar_mission_control_report.pdf"', page_html)
+            self.assertIn('name="consent"', page_html)
             self.assertIn("https://formspree.io/f/mqpebbqq", page_html)
+            self.assertIn("images/sdo_aia_193.png", page_html)
+            self.assertTrue((site_dir / "images" / "sdo_aia_193.png").is_file())
+            self.assertFalse((site_dir / "images" / "leaked.fits").exists())
             self.assertTrue((site_dir / "report_snapshot.json").is_file())
             self.assertTrue((site_dir / ".nojekyll").is_file())
             self.assertFalse((site_dir / "telemetry.db").exists())

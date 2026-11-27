@@ -6,6 +6,8 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     MPLBACKEND=Agg \
     MPLCONFIGDIR=/tmp/matplotlib \
     XDG_CACHE_HOME=/tmp/cache \
+    ASTROPY_CONFIG_DIR=/tmp/astropy-config \
+    ASTROPY_CACHE_DIR=/tmp/astropy-cache \
     HOME=/tmp \
     SMC_PROFILE=service \
     SMC_RUNTIME_DIR=/var/lib/smc-runtime \
@@ -22,11 +24,11 @@ COPY schemas ./schemas
 COPY tools ./tools
 
 RUN pip install --no-cache-dir --upgrade pip && \
-    pip install --no-cache-dir -e ".[plotting,async,service]" && \
+    pip install --no-cache-dir -e ".[plotting,async,service,imagery]" && \
     useradd --create-home --uid 10001 smc && \
-    mkdir -p /var/lib/smc-runtime/private /var/lib/smc-runtime/published /tmp/matplotlib /tmp/cache && \
-    chown -R smc:smc /app /var/lib/smc-runtime /tmp/matplotlib /tmp/cache && \
-    chmod -R 777 /var/lib/smc-runtime /tmp/matplotlib /tmp/cache
+    mkdir -p /var/lib/smc-runtime/private /var/lib/smc-runtime/published /tmp/matplotlib /tmp/cache /tmp/astropy-config /tmp/astropy-cache && \
+    chown -R smc:smc /app /var/lib/smc-runtime /tmp/matplotlib /tmp/cache /tmp/astropy-config /tmp/astropy-cache && \
+    chmod -R 777 /var/lib/smc-runtime /tmp/matplotlib /tmp/cache /tmp/astropy-config /tmp/astropy-cache
 
 USER smc
 
