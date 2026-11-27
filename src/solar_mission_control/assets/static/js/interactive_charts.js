@@ -125,7 +125,7 @@
     }
   }
 
-  function drawLineSeries(c, pts, xFn, yFn, color, lw, dashed, fillZeroY, areaAlpha) {
+  function drawLineSeries(c, pts, xFn, yFn, color, lw, dashed, fillZeroY, areaAlpha, maxGapMs) {
     if (!pts.length) return;
     c.save();
     c.strokeStyle = color;
@@ -136,12 +136,13 @@
     let segStarted = false;
     let segFirstX = 0;
     let segLastX = 0;
+    let prevValidX = null;
     const fillPts = [];
-    for (let i = 0; i < pts.length; i++) {
-      const p = pts[i];
-      if (!p || !validNum(p.x) || !validNum(p.y)) {
-        if (segStarted && validNum(fillZeroY) && fillPts.length > 1) {
-          c.stroke();
+    function flushSegment() {
+      if (!segStarted) return;
+      if (fillPts.length > 1) {
+        c.stroke();
+        if (validNum(fillZeroY)) {
           c.save();
           c.fillStyle = color;
           c.globalAlpha = areaAlpha || 0.14;
@@ -150,12 +151,31 @@
           c.closePath();
           c.fill();
           c.restore();
-          c.beginPath();
         }
-        segStarted = false;
-        fillPts.length = 0;
+      } else if (fillPts.length === 1) {
+        c.save();
+        c.fillStyle = color;
+        c.beginPath();
+        c.arc(fillPts[0][0], fillPts[0][1], 1.5, 0, Math.PI * 2);
+        c.fill();
+        c.restore();
+      }
+      c.beginPath();
+      segStarted = false;
+      fillPts.length = 0;
+    }
+    for (let i = 0; i < pts.length; i++) {
+      const p = pts[i];
+      if (!p || !validNum(p.x) || !validNum(p.y)) {
+        if (!validNum(maxGapMs)) {
+          flushSegment();
+        }
         continue;
       }
+      if (validNum(maxGapMs) && prevValidX !== null && p.x - prevValidX > maxGapMs) {
+        flushSegment();
+      }
+      prevValidX = p.x;
       const px = xFn(p.x);
       const py = yFn(p.y);
       if (!segStarted) {
@@ -168,19 +188,7 @@
       segLastX = px;
       fillPts.push([px, py]);
     }
-    if (segStarted) {
-      c.stroke();
-      if (validNum(fillZeroY) && fillPts.length > 1) {
-        c.save();
-        c.fillStyle = color;
-        c.globalAlpha = areaAlpha || 0.14;
-        c.lineTo(segLastX, fillZeroY);
-        c.lineTo(segFirstX, fillZeroY);
-        c.closePath();
-        c.fill();
-        c.restore();
-      }
-    }
+    flushSegment();
     c.restore();
   }
 
@@ -402,7 +410,8 @@
             c.lineTo(box.x + box.w, py);
             c.stroke();
           }
-          c.fillText(fmtFn ? fmtFn(v) : String(Math.round(v)), rightSide ? box.x + box.w + 6 : box.x - 7, py + 4);
+          const lblY = i === 0 ? py + 9 : (i === count - 1 ? py - 2 : py + 4);
+          c.fillText(fmtFn ? fmtFn(v) : String(Math.round(v)), rightSide ? box.x + box.w + 6 : box.x - 7, lblY);
         }
       }
     }
@@ -682,6 +691,7 @@
             }
           });
         }
+        const gapMs = 20 * 60000;
         if (pan.bipolar) {
           const y0 = yFn(0);
           c.strokeStyle = T.muted;
@@ -690,15 +700,27 @@
           c.moveTo(box.x, y0);
           c.lineTo(box.x + box.w, y0);
           c.stroke();
-          drawLineSeries(c, pts2, xFn, yFn, pan.col2, 1.1, false, null, 0);
+          drawLineSeries(c, pts2, xFn, yFn, pan.col2, 1.1, false, null, 0, gapMs);
           // Fill strictly southward Bz < 0 in crimson
           const southPts = pts1.map(function (p) {
             return { x: p.x, y: validNum(p.y) && p.y < 0 ? p.y : null };
           });
-          drawLineSeries(c, southPts, xFn, yFn, "#ef4444", 0.1, false, y0, 0.28);
-          drawLineSeries(c, pts1, xFn, yFn, pan.col, 1.6, false, null, 0);
+          drawLineSeries(c, southPts, xFn, yFn, "#ef4444", 0.1, false, y0, 0.28, null);
+          drawLineSeries(c, pts1, xFn, yFn, pan.col, 1.6, false, null, 0, gapMs);
         } else {
-          drawLineSeries(c, pts1, xFn, yFn, pan.col, 1.6, false, null, 0);
+          drawLineSeries(c, pts1, xFn, yFn, pan.col, 1.6, false, null, 0, gapMs);
+          if (pan.id === "newell" && 4421 >= dom[0] && 4421 <= dom[1]) {
+            const yAvg = yFn(4421);
+            c.save();
+            c.strokeStyle = "#94a3b8";
+            c.lineWidth = 1;
+            c.setLineDash([4, 4]);
+            c.beginPath();
+            c.moveTo(box.x, yAvg);
+            c.lineTo(box.x + box.w, yAvg);
+            c.stroke();
+            c.restore();
+          }
         }
 
         c.fillStyle = T.ink;

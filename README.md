@@ -1,43 +1,201 @@
-# Solar Mission Control 6.0 — Reproducible Operations
+# Solar Mission Control 6.0
 
-> **Every displayed value has provenance, every forecast can be replayed, and every operational decision clearly distinguishes known, uncertain, stale, and unavailable information.**
+[![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-3776AB?logo=python&logoColor=white)](https://www.python.org/downloads/)
+[![Docker Hub](https://img.shields.io/badge/docker-zixc1%2Fsolar--mission--control%3A6.0.0-2496ED?logo=docker&logoColor=white)](https://hub.docker.com/r/zixc1/solar-mission-control)
+[![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
+[![CSP Strict](https://img.shields.io/badge/CSP-script--src%20'self'-0ea5e9)](docs/security.md)
 
-**Author:** Ahmed.A.E (`ahmed.abdo@science.tanta.edu.eg`)  
-**License:** Proprietary — see [LICENSE](LICENSE).
+**Solar Mission Control 6.0** is an operational, fail-closed heliophysics and space-weather mission console engineered for real-time L1 solar-wind coupling diagnostics, multi-spacecraft CME kinematics, GOES X-ray/proton radiation monitoring, SDO/AIA & LASCO imagery synthesis, and deterministic sector risk assessment.
 
-## Core Capabilities
+Built around strict data-contract validation, SQLite WAL persistence, verifiable forecast scoring, and a zero-inline-script HTML5/Canvas dashboard, it serves both live 24/7 operational deployments and reproducible offline storm-replay research.
 
-- **Provenance-First Telemetry**: Separates Transport (`FetchResult`), Product validation (`ProductResult`), Observation (`Measurement` with units, coordinate frame, `observation_time`, `retrieved_at`, `provider_issued_at`, `quality_flags`, and `payload_hash`), and Risk Assessment layers. Never fabricates upstream timestamps or coerces missing channels to zero.
-- **Deterministic Offline Replay & Outage Simulation**:
-  ```bash
-  smc replay --run-id RUN_ID
-  smc replay --at 2026-05-10T12:00:00Z --policy as_known_then
-  smc replay --at 2026-05-10T12:00:00Z --policy final_revised_truth
-  smc simulate --scenario donki_outage
-  smc simulate --scenario l1_source_switch
-  ```
-- **Separated Acquisition, Assessment, Issuance, and Publication**: Background acquisition archives raw payloads and normalized observation versions; assessment computes outage-safe risk and archives reproducible forecasts (`configuration_hash`, `input_snapshot_id`, `target_semantics`); publication atomically updates `smc-runtime/published/current.json`; HTTP `GET` routes strictly serve published state without retraining.
-- **Verification Release Gates**: Enforces `Experimental -> Shadow -> Candidate -> Operational` promotion with availability-aware chronological splits, persistence comparison, storm/quiet breakdowns, conformal coverage and interval width, and explicit Kp target interval semantics.
-- **Incident-Lifecycle Alerting**: Manages `OPEN -> UPDATED -> ACKNOWLEDGED -> RESOLVED` incidents with hysteresis, separate scientific vs. data-quality severity, distinct `assessment_unavailable` incidents, independent per-channel delivery, recovery notices, and audited dead-letter replay.
-- **Two Deployment Profiles + Single-File Standalone Build**:
-  - **Standalone**: CLI, Google Colab (`notebooks/SolarMissionControl_Colab.ipynb`), local reports, loopback dashboard, plus generated single-file bundle (`dist/solar_mission_control.py` built by `tools/build_standalone.py`).
-  - **Service**: Authenticated read-only API, reverse-proxy ready, explicit public/private artifact policy, SSE live updates, Prometheus `/metrics`.
+---
 
-## Quick Start
+## Core Operational Invariants
 
-```bash
-# Run verification tests
-pytest
+- **Fail-Closed Data Quality & Risk Semantics**: Every ingestion cycle evaluates explicit freshness SLAs (e.g., `kp` 25,200 s) and finite-value bounds. When mandatory telemetry is missing, stale, or invalid, the composite risk assessment is deterministically marked **`UNAVAILABLE`** (`N/A`) rather than fabricating an interpolated score ([Missing Data Policy](docs/missing_data_policy.md), [Risk Methodology](docs/risk_methodology.md)).
+- **Immutable Provenance & Reproducibility**: Every snapshot, forecast, alert, and diagnostic figure is stamped with source attribution, schema version, and UTC timestamps backed by formal JSON Schemas ([Data Contracts](docs/data_contracts.md), [Provenance](docs/provenance.md)).
+- **Strict Content Security Policy (CSP)**: Generated dashboards enforce `script-src 'self'` with zero inline executable `<script>` blocks and zero `on*=` event handlers ([Security Model](docs/security.md)).
+- **Operational vs. Experimental Separation**: Verified NOAA/NASA operational metrics are cleanly isolated from experimental diagnostics ([Experimental Diagnostics](docs/experimental_diagnostics.md)).
 
-# Run an offline outage scenario simulation
-python -m solar_mission_control simulate --scenario donki_outage
+---
 
-# Run a single acquisition + assessment + publication cycle
-python -m solar_mission_control quick --no-psp --no-lyra
+## Multi-Spacecraft Telemetry & Imagery Sources
 
-# Build and validate the single-file standalone distribution (Colab / portable)
-python tools/build_standalone.py
-python tools/validate_distribution.py
+| Domain | Primary Sources & Instruments | Cadence / Role |
+| :--- | :--- | :--- |
+| **L1 Solar Wind & IMF** | NOAA SWPC RTSW (DSCOVR / ACE MAG & SWEPAM) | 1–5 min plasma ($V, n_p, T_p$) & IMF ($B_t, B_z$) |
+| **Geomagnetic Indices** | NOAA SWPC Planetary $K_p$ (observed & 3-day forecast), Kyoto/GFZ $D_{st}$ | 3-hour synoptic $K_p$, hourly ring-current $D_{st}$ |
+| **Solar X-Ray & Protons** | GOES-16 / GOES-18 XRS (0.1–0.8 nm, 0.05–0.4 nm) & SGPS ($\ge 10, 50, 100$ MeV) | 1–5 min flare classification (R-scale) & SEP flux (S-scale) |
+| **Solar Radio & Regions** | Penticton / SWPC $F_{10.7}$ cm flux & NOAA SRS Active Regions | Daily solar cycle proxy & M/X flare probabilities |
+| **CMEs & Alerts** | NASA DONKI (`CME`, `CMEAnalysis`, `GST`, `IPS`) & SWPC JSON Alerts | Real-time ENLIL cone kinematics & arrival windows |
+| **Solar Imagery** | SunPy FIDO/VSO + JSOC/Helioviewer + NASA SDO Direct fallback (AIA 193 Å, 171 Å, 304 Å; HMI; LASCO C2/C3) | Multi-wavelength EUV & white-light coronagraph plates |
+| **Optional Deep-Space** | Parker Solar Probe (PSP), Solar Orbiter (SolO), STEREO-A, PROBA2/LYRA | Geometric separation & inner-heliosphere context |
+
+---
+
+## Heliophysics & Risk Methodology
+
+All physical diagnostics are implemented as pure, unit-tested functions in `src/solar_mission_control/science/` and `src/solar_mission_control/risk/`.
+
+### 1. Solar Wind–Magnetosphere Coupling (`science/coupling.py`)
+- **Newell Coupling Function** (Newell et al., 2007):
+  $$\frac{d\Phi_{MP}}{dt} = V^{4/3} \, B_T^{2/3} \, \sin^{8/3}\!\left(\frac{\theta_c}{2}\right), \qquad B_T = \sqrt{B_y^2 + B_z^2}, \qquad \theta_c = \operatorname{atan2}(B_y, B_z)$$
+- **Solar Wind Dynamic Pressure**:
+  $$P_{\text{dyn}} = 1.6726 \times 10^{-6} \, n_p \, V^2 \quad [\text{nPa}]$$
+- **Dawn–Dusk Interplanetary Electric Field**:
+  $$E_y = -V \cdot B_z \times 10^{-3} \quad [\text{mV/m}]$$
+- **Boyle Polar Cap Potential** (Boyle et al., 1997):
+  $$\Phi_{\text{Boyle}} = 10^{-4} V^2 + 11.7 \, B_T \sin^3\!\left(\frac{\theta_c}{2}\right) \quad [\text{kV}]$$
+- **Akasofu Epsilon Parameter** (Perreault & Akasofu, 1978, with $l_0 = 7\,R_E$):
+  $$\varepsilon = \frac{4\pi}{\mu_0} \, V \, B^2 \, l_0^2 \, \sin^4\!\left(\frac{\theta_c}{2}\right) \quad [\text{GW}]$$
+
+### 2. Magnetopause Standoff & Shock Coplanarity (`science/magnetopause.py`, `science/shock_analysis.py`)
+- **Shue et al. (1998) Subsolar Magnetopause Standoff**:
+  $$r_0 = \left(10.22 + 1.29 \tanh\!\left[0.184\,(B_z + 8.14)\right]\right) \, P_{\text{dyn}}^{-1/6.6} \quad [R_E]$$
+  When $r_0 < 6.6\,R_E$, geostationary spacecraft risk magnetosheath crossing.
+- **Rankine–Hugoniot Mixed-Mode Shock Coplanarity**:
+  Computes shock normal $\hat{n}$ from upstream/downstream $\Delta \mathbf{B}$ and $\Delta \mathbf{V}$, shock angle $\theta_{Bn} = \arccos(|\hat{n}\cdot\hat{B}_u|)$, and Alfvén Mach number $M_A$.
+
+### 3. CME Drag-Based Propagation & STEREO-A Geometry (`science/cme_transit.py`, `providers/stereo/geometry.py`)
+- **Vršnak et al. (2013) Analytical Drag-Based Model (DBM)** from $r_0 = 21.5\,R_\odot$ to $1\,\text{AU}$ with ambient solar wind $w = 400\text{ km/s}$ and drag parameter $\gamma = 0.2 \times 10^{-7}\text{ km}^{-1}$:
+  $$t_{\text{transit}} = \frac{e^{\gamma (1\,\text{AU} - r_0)} - 1}{\gamma \, (V_0 - w)} \quad (\text{and asymptotic limit for } V_0 \approx w)$$
+- **STEREO-A Longitudinal Separation**: Tracked relative to Earth at $22.14^\circ/\text{yr}$ since the `2023-08-12` inferior conjunction.
+
+### 4. Auroral Boundary & Deterministic Sector Risk (`science/auroral_screening.py`, `risk/component_scores.py`)
+- **Equatorward Auroral Boundary** (Starkov / Feldstein screening):
+  $$\Lambda_{\text{eq}} = \max\!\left(42.0^\circ,\; 66.5^\circ - 2.2\,K_p\right)$$
+- **Composite Operational Risk & NOAA R/S/G Scales**: Combines weighted domain scores (`X-Ray` 25%, `Protons` 20%, `Geomagnetic` 30%, `Solar Wind` 25%) into sector advisories for HF Radio, Satellite Operations, GPS/Navigation, Power Grid Systems, Polar Aviation, and Spacecraft Electronics—strictly returning `UNKNOWN` / `UNAVAILABLE` if any required input fails freshness or finiteness checks.
+
+---
+
+## Modernized Mission Console UI
+
+- **13 Interactive HTML5 Canvas Plates (`interactive_charts.js`)**: Client-side pan/drag-to-zoom, hover crosshairs with live multi-series readouts, CSV export, PNG download/enlargement, and Interactive/Static PNG toggle across Geomagnetic $K_p$, Equatorward Auroral Boundary, 5-panel L1 Solar Wind & Newell Coupling Stack, GOES Soft X-Ray & Integral Proton Flux, Active-Region Flare Probabilities, DONKI CME Kinematics, CME Speed vs. Modeled Transit Time, and $F_{10.7}$ Radio Flux.
+- **Sentrix-Inspired Bento Risk Monitor**: Circular composite hazard gauge, NOAA R/S/G scale cards, weighted domain progress bars, 24 h risk telemetry trace, and 6-sector operational impact pills.
+- **Frosted-Glass Alerts & Event Feed**: Category tabs (`All`, `Flares`, `Radio & SWPC`, `CMEs`, `Incidents`), instant text search, and severity-coded alert cards.
+- **Semantic Data Quality Banner**: Always-visible telemetry health indicator distinguishing `NOMINAL`, `DEGRADED`, and `UNAVAILABLE` states.
+
+---
+
+## System Architecture
+
+```mermaid
+flowchart LR
+    Sources["NOAA SWPC / NASA DONKI / GOES / SDO"] --> Providers["Async Providers & Cache"]
+    Providers --> Normalizer["Schema Validation & Quality Gate"]
+    Normalizer --> Science["Heliophysics & Coupling Engine"]
+    Science --> Risk["Fail-Closed Risk & Incident Engine"]
+    Risk --> Store["SQLite WAL Store & Audit Log"]
+    Store --> Publisher["Static Dashboard & JSON Artifacts"]
+    Publisher --> UI["Mission Console UI (CSP Strict)"]
+    Publisher --> Server["HTTP API & SSE Stream"]
 ```
 
-See [docs/architecture.md](docs/architecture.md) and [docs/migration_from_v58.md](docs/migration_from_v58.md) for full documentation.
+---
+
+## Quick Start & CLI Reference
+
+### Installation
+
+```bash
+git clone https://github.com/Zixc1/solar-mission-control.git
+cd solar-mission-control
+python -m pip install -e .
+```
+
+Copy and customize the example configuration if needed:
+
+```bash
+cp solar_mission_control.example.toml solar_mission_control.toml
+```
+
+### CLI Commands (`solar-mission-control` or `python -m solar_mission_control`)
+
+| Command | Description |
+| :--- | :--- |
+| `health` | Run local environment, dependency, storage, and provider readiness checks |
+| `quick` | Execute a fast single-cycle telemetry snapshot and print a concise summary |
+| `report` | Generate a complete operational cycle, risk assessment, and HTML/JSON dashboard |
+| `run` | Run continuous scheduled polling and publishing cycles |
+| `serve` | Start the HTTP server (`--port 8080`, `--with-worker` for background polling) |
+| `replay` | Deterministically replay historical or scenario telemetry (`--scenario`, `--policy`) |
+| `simulate` | Run synthetic storm scenarios to test risk thresholds and alert escalation |
+| `verify` | Score archived forecasts against observed outcomes (Brier, Skill, Reliability) |
+| `backup` | Create a consistent SQLite WAL backup and artifact archive |
+| `migrate` | Apply database schema migrations to the runtime SQLite store |
+
+Common global flags: `--config <path>`, `--runtime-dir <dir>`, `--no-psp`, `--no-lyra`.
+
+---
+
+## Docker Hub & GitHub Pages Deployment
+
+### Docker (`zixc1/solar-mission-control:6.0.0`)
+
+```bash
+docker pull zixc1/solar-mission-control:6.0.0
+docker run -d --name smc -p 8080:8080 zixc1/solar-mission-control:6.0.0
+```
+
+Or build locally with Docker Compose:
+
+```bash
+docker compose -f deployment/compose.yaml up --build
+```
+
+The container runs as non-root user `smc`, includes `sunpy[map,net]` for SDO/FIDO imagery, and exposes the live dashboard and JSON/SSE endpoints on port `8080`.
+
+### Static Site Export & Standalone Distribution
+
+- **GitHub Pages Export**: `python tools/export_pages_site.py` packages the published dashboard, telemetry JSONs, and static assets into `_site/`.
+- **Single-File / Standalone Build**: `python tools/build_standalone.py` and `python tools/validate_distribution.py` bundle and verify portable distribution artifacts.
+
+---
+
+## Testing, Schemas & Security
+
+Run the full test suite, security CSP checks, and JSON Schema consistency verification:
+
+```bash
+python tools/generate_schemas.py --check
+python -m compileall -q src tests tools
+python -m unittest discover -s tests -t . -p "test_*.py"
+python -m unittest discover -s tests/security -t . -p "test_*.py"
+```
+
+---
+
+## Documentation, Schemas & Notebooks
+
+### Engineering & Operations Docs
+- [Architecture](docs/architecture.md) · [Configuration](docs/configuration.md) · [Operations Runbook](docs/operations_runbook.md)
+- [Data Contracts](docs/data_contracts.md) · [Missing Data Policy](docs/missing_data_policy.md) · [Source Selection](docs/source_selection.md)
+- [Risk Methodology](docs/risk_methodology.md) · [Forecast Target Semantics](docs/forecast_target_semantics.md) · [Verification Methodology](docs/verification_methodology.md)
+- [Incident Lifecycle](docs/incident_lifecycle.md) · [Replay Guide](docs/replay.md) · [Provenance](docs/provenance.md)
+- [API & SSE Reference](docs/api.md) · [Security Model](docs/security.md) · [Experimental Diagnostics](docs/experimental_diagnostics.md) · [Migration from v5.8](docs/migration_from_v58.md)
+
+### JSON Schemas & Notebooks
+- **Schemas (`schemas/`)**: [config](schemas/config.schema.json) · [snapshot](schemas/snapshot.schema.json) · [observation](schemas/observation.schema.json) · [forecast](schemas/forecast.schema.json) · [incident](schemas/incident.schema.json) · [stream_event](schemas/stream_event.schema.json) · [replay_manifest](schemas/replay_manifest.schema.json)
+- **Notebooks (`notebooks/`)**: [Google Colab Quickstart](notebooks/SolarMissionControl_Colab.ipynb) · [Forecast Verification](notebooks/forecast_verification.ipynb) · [Replay Analysis](notebooks/replay_analysis.ipynb)
+
+---
+
+## Scientific References
+
+1. Newell, P. T., Sotirelis, T., Liou, K., Meng, C.-I., & Rich, F. J. (2007). *A nearly universal solar wind-magnetosphere coupling function inferred from 10 magnetospheric state variables*. Journal of Geophysical Research: Space Physics, 112(A1).
+2. Shue, J.-H., Song, P., Russell, C. T., Steinberg, J. T., Chao, J. K., Zastenker, G., et al. (1998). *Magnetopause location under extreme solar wind conditions*. Journal of Geophysical Research: Space Physics, 103(A8), 17691–17700.
+3. Boyle, C. B., Reiff, P. H., & Hairston, M. R. (1997). *Empirical polar cap potentials*. Journal of Geophysical Research: Space Physics, 102(A1), 111–125.
+4. Perreault, P., & Akasofu, S.-I. (1978). *A study of geomagnetic storms*. Geophysical Journal International, 54(3), 547–573.
+5. Vršnak, B., Žic, T., Vrbanec, D., Temmer, M., Rollett, T., Möstl, C., et al. (2013). *Propagation of interplanetary coronal mass ejections: The drag-based model*. Solar Physics, 285(1–2), 295–315.
+6. Starkov, G. V. (1994). *Mathematical model of the auroral boundaries*. Geomagnetism and Aeronomy, 34(3), 331–336.
+
+---
+
+## Advisory Disclaimer & License
+
+> **Operational Notice**: Solar Mission Control 6.0 is a research and situational-awareness engineering platform. Official space-weather watches, warnings, and alerts are issued exclusively by **NOAA SWPC** and **NASA CCMC/DONKI**. Never rely solely on unverified experimental metrics for safety-critical spacecraft or grid operations.
+
+Licensed under the [MIT License](LICENSE). See [CHANGELOG.md](CHANGELOG.md), [CONTRIBUTING.md](CONTRIBUTING.md), and [SECURITY.md](SECURITY.md) for project governance.
+
+**Author**: Ahmed.A.E — `ahmed.abdo@science.tanta.edu.eg`

@@ -1,8 +1,8 @@
 {
-  "archive_sha256": "c34d853366cd9526df4558c7d05a76b15aefe739930b8962c63e56bae48fdc30",
-  "built_at": "2026-11-27T19:55:14.043627+00:00",
+  "archive_sha256": "a3b33f57709b5d9eaf3a97af59b684bf18885d8efe4d48122e8a49bcf5477688",
+  "built_at": "2026-11-27T21:57:56.449262+00:00",
   "bundle_file": "dist/solar_mission_control.py",
-  "bundle_sha256": "af62482e7baa0453b3a3f01772d70b22647ace2da78b3908a5c82ca9f5a20646",
+  "bundle_sha256": "40880dc77eb44d98032db031486abe5964f1084d2dc717e9029a036d99f9e80b",
   "source_file_count": 306,
   "source_files": {
     "migrations/0001_baseline.sql": "f438006630a0e908c2f523690b1ccbd887b3ee5c76866e8f618418e2c7a10a05",
@@ -63,7 +63,7 @@
     "solar_mission_control/assets/static/js/dashboard.js": "b8eabd30ac876f3da96c87c3d5bc17031e84c62291b39fad6c6a0962cc9623fd",
     "solar_mission_control/assets/static/js/downloads.js": "4da3bc57ef11eefd55d052e887ad474a410128ec6b282b70278f2c1ff98844f8",
     "solar_mission_control/assets/static/js/help_system.js": "80e39bd5dd5acb564b314db7570f9489ac2cce36383543e4b754c7e6f681db1a",
-    "solar_mission_control/assets/static/js/interactive_charts.js": "5f1de3ad360d228391feea23edca6835a52d132ed5539cafbfffad12c49cd82c",
+    "solar_mission_control/assets/static/js/interactive_charts.js": "c7cd7d35d8f5d0e2921b1aef2ece36965b28b1bb2d26512118aa001c4527965b",
     "solar_mission_control/assets/static/js/live_monitor.js": "c155ac15847d06e7eb6b70cd3463bd9cc71c2319fec36f7fbab596ae8a93e705",
     "solar_mission_control/assets/static/js/provenance.js": "e19330601bf23cc7b9fd1a6fbb55e40d269c7fb7e02558ccab9dbbd49447e530",
     "solar_mission_control/assets/static/js/sse_client.js": "5ef84f9db7ba4bedd00cd3d5a005f5c690154fbd68478e4435963f4abc56d033",
