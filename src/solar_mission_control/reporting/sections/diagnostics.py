@@ -22,6 +22,7 @@ def build_diagnostics_section(snapshot_data: Dict[str, Any]) -> Dict[str, Any]:
         "threats": list(diag.get("threats") or []),
         "conditions_extra": diag.get("conditions_extra") or {},
         "unavailable_plates": list(diag.get("unavailable_plates") or []),
+        "chart_series": diag.get("chart_series"),
         "input_sensitivity": nowcast.get("input_sensitivity"),
         "science_context": sci,
     }

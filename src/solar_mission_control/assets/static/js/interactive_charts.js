@@ -84,14 +84,14 @@
           selectBg: "rgba(2, 132, 199, 0.14)",
         }
       : {
-          bg: "#0b1524",
-          plotBg: "#07101d",
-          grid: "#1e324b",
+          bg: "#0c0f16",
+          plotBg: "#080a0f",
+          grid: "#1b2230",
           ink: "#e2e8f0",
           muted: "#94a3b8",
-          accent: "#22d3ee",
-          crosshair: "rgba(34, 211, 238, 0.75)",
-          selectBg: "rgba(34, 211, 238, 0.14)",
+          accent: "#38bdf8",
+          crosshair: "rgba(56, 189, 248, 0.78)",
+          selectBg: "rgba(56, 189, 248, 0.14)",
         };
   }
 
@@ -415,7 +415,7 @@
       if (key === "solar_wind") defaultH = 440;
       else if (key === "geomagnetic" || key === "cme_arrival_windows") defaultH = 340;
       else if (key === "overview" || key === "active_regions") defaultH = 290;
-      const H = Math.max(defaultH, Math.floor(rect.height || defaultH));
+      const H = defaultH;
       wrap.style.height = H + "px";
       canvas.width = W * dpr;
       canvas.height = H * dpr;
@@ -691,7 +691,12 @@
           c.lineTo(box.x + box.w, y0);
           c.stroke();
           drawLineSeries(c, pts2, xFn, yFn, pan.col2, 1.1, false, null, 0);
-          drawLineSeries(c, pts1, xFn, yFn, pan.col, 1.6, false, y0, 0.16);
+          // Fill strictly southward Bz < 0 in crimson
+          const southPts = pts1.map(function (p) {
+            return { x: p.x, y: validNum(p.y) && p.y < 0 ? p.y : null };
+          });
+          drawLineSeries(c, southPts, xFn, yFn, "#ef4444", 0.1, false, y0, 0.28);
+          drawLineSeries(c, pts1, xFn, yFn, pan.col, 1.6, false, null, 0);
         } else {
           drawLineSeries(c, pts1, xFn, yFn, pan.col, 1.6, false, null, 0);
         }
@@ -701,6 +706,9 @@
         c.textAlign = "left";
         c.fillText(pan.title, box.x + 8, box.y + 13);
 
+        pan._dom = dom;
+        pan._box = box;
+
         if (pIdx === visiblePanels.length - 1) {
           drawNiceTimeTicks(c, box, tMin, tMax, T, true);
         }
@@ -709,7 +717,7 @@
       const firstBox = state.plotAreas[0];
       const lastBox = state.plotAreas[state.plotAreas.length - 1];
       if (state.hoverX !== null && state.hoverX >= firstBox.x && state.hoverX <= firstBox.x + firstBox.w) {
-        const hoverMs = tMin + ((state.hoverX - firstBox.x) / firstBox.w) * (tMax - firstBox.x * 0 ? 1 : (tMax - tMin));
+        const hoverMs = tMin + ((state.hoverX - firstBox.x) / firstBox.w) * (tMax - tMin);
         const snap = nearestTimePoint(indexed, hoverMs);
         if (snap) {
           const sx = xFn(snap.x);
@@ -723,6 +731,19 @@
           c.restore();
 
           const idx = snap.i;
+          visiblePanels.forEach(function (pan) {
+            const pBox = pan._box;
+            const dom = pan._dom;
+            const rawV = pan.arr ? pan.arr[idx] : null;
+            const vPlot = pan.log ? (validNum(rawV) && rawV > 0 ? Math.log10(rawV) : null) : rawV;
+            if (validNum(vPlot) && pBox && dom) {
+              const py = pBox.y + ((dom[1] - vPlot) / (dom[1] - dom[0])) * pBox.h;
+              c.fillStyle = pan.bipolar && rawV < 0 ? "#ef4444" : pan.col;
+              c.beginPath();
+              c.arc(sx, py, 4, 0, Math.PI * 2);
+              c.fill();
+            }
+          });
           const rowsHtml = ['<div class="tt-time">' + escapeHtml(fmtUtc(snap.x, false)) + " (" + escapeHtml(rawData.source || "L1") + ")</div>"];
           rowsHtml.push('<div class="tt-row"><span class="tt-dot" style="background:#22d3ee"></span>Speed: <strong>' + (validNum(rawData.speed[idx]) ? rawData.speed[idx].toFixed(1) + " km/s" : "N/A") + "</strong></div>");
           rowsHtml.push('<div class="tt-row"><span class="tt-dot" style="background:#10b981"></span>Density: <strong>' + (validNum(rawData.density[idx]) ? rawData.density[idx].toFixed(2) + " cm^-3" : "N/A") + "</strong></div>");
@@ -986,6 +1007,10 @@
       c.lineTo(box1.x + box1.w, yKp(5));
       c.stroke();
       c.restore();
+      c.fillStyle = T.ink;
+      c.font = "600 10.5px system-ui, sans-serif";
+      c.textAlign = "left";
+      c.fillText("Observed & Forecast Kp [0-9]", box1.x + 8, box1.y + 13);
 
       // Bottom Panel: Dst Line
       c.fillStyle = T.plotBg;
@@ -996,9 +1021,31 @@
       const yDst = function (v) { return box2.y + ((dDom[1] - v) / (dDom[1] - dDom[0])) * box2.h; };
       drawYAxis(c, box2, dDom[0], dDom[1], T, function (v) { return Math.round(v) + ""; }, false, 3);
       drawNiceTimeTicks(c, box2, tMin, tMax, T, false);
+      [[-30, "#eab308", "weak"], [-50, "#f97316", "moderate"], [-100, "#ef4444", "intense"], [-250, "#b91c1c", "super"]].forEach(function (st) {
+        if (st[0] >= dDom[0] && st[0] <= dDom[1]) {
+          const py = yDst(st[0]);
+          c.save();
+          c.strokeStyle = st[1];
+          c.setLineDash([4, 4]);
+          c.globalAlpha = 0.7;
+          c.beginPath();
+          c.moveTo(box2.x, py);
+          c.lineTo(box2.x + box2.w, py);
+          c.stroke();
+          c.fillStyle = st[1];
+          c.font = "600 9.5px ui-monospace, monospace";
+          c.textAlign = "right";
+          c.fillText(st[2] + " (" + st[0] + ")", box2.x + box2.w - 6, py - 3);
+          c.restore();
+        }
+      });
       if (!state.hidden.dst) {
         drawLineSeries(c, dstPts, xFn, yDst, "#38bdf8", 1.9, false, yDst(0), 0.15);
       }
+      c.fillStyle = T.ink;
+      c.font = "600 10.5px system-ui, sans-serif";
+      c.textAlign = "left";
+      c.fillText("Kyoto Dst [nT]", box2.x + 8, box2.y + 13);
 
       if (state.hoverX !== null && state.hoverX >= box1.x && state.hoverX <= box1.x + box1.w) {
         const hoverMs = tMin + ((state.hoverX - box1.x) / box1.w) * (tMax - tMin);
@@ -1015,6 +1062,9 @@
         const dstHit = nearestTimePoint(dstPts, hoverMs);
         const lines = ['<div class="tt-time">' + escapeHtml(fmtUtc(hoverMs, false)) + "</div>"];
         if (kpHit && Math.abs(kpHit.x - hoverMs) < 6 * 3600000) {
+          c.strokeStyle = "#f8fafc";
+          c.lineWidth = 1.5;
+          c.strokeRect(xFn(kpHit.x), yKp(kpHit.y), barW, yKp(0) - yKp(kpHit.y));
           lines.push('<div class="tt-row">' + kpHit.k + ': <strong>' + kpHit.y.toFixed(2) + "</strong></div>");
         }
         if (dstHit && Math.abs(dstHit.x - hoverMs) < 6 * 3600000) {
@@ -1046,15 +1096,12 @@
 
       const box = { x: 54, y: 16, w: W - 70, h: H - 46 };
       state.plotAreas = [box];
-      c.fillStyle = T.plotBg;
-      c.fillRect(box.x, box.y, box.w, box.h);
       const xFn = function (ms) { return box.x + ((ms - tMin) / (tMax - tMin)) * box.w; };
       // Inverted axis: 70 deg top -> 40 deg bottom
       const yFn = function (lat) { return box.y + ((70 - lat) / 30) * box.h; };
-      drawYAxis(c, box, 40, 70, T, function (v) { return Math.round(v) + "°"; }, false, [40, 48, 56, 64, 70]);
-      // Fix reversed grid lines for inverted axis: draw manually cleanly
       c.fillStyle = T.plotBg;
       c.fillRect(box.x, box.y, box.w, box.h);
+      c.font = "11px ui-monospace, SFMono-Regular, Menlo, monospace";
       [70, 62, 55, 48, 40].forEach(function (lat) {
         const py = yFn(lat);
         c.strokeStyle = T.grid;
@@ -1370,7 +1417,12 @@
     function renderCmeTransitScatter(c, W, H, T) {
       const pts = rawData.points || [];
       if (!pts.length) return;
-      const box = { x: 54, y: 16, w: W - 70, h: H - 46 };
+      const legItems = [{ id: "cmes", label: "Modeled Earth CMEs", color: "#38bdf8" }];
+      if (rawData.fit && validNum(rawData.fit.r2)) {
+        legItems.push({ id: "fit", label: "Linear fit (R2=" + rawData.fit.r2 + ")", color: "#f59e0b" });
+      }
+      setLegendItems(legItems);
+      const box = { x: 54, y: 16, w: W - 70, h: H - 52 };
       state.plotAreas = [box];
       c.fillStyle = T.plotBg;
       c.fillRect(box.x, box.y, box.w, box.h);
@@ -1380,11 +1432,27 @@
       const yFn = function (v) { return box.y + ((yDom[1] - v) / (yDom[1] - yDom[0])) * box.h; };
       drawYAxis(c, box, yDom[0], yDom[1], T, function (v) { return Math.round(v) + "h"; }, false, 4);
 
-      if (rawData.fit) {
+      // X-axis speed ticks (km/s)
+      c.fillStyle = T.muted;
+      c.font = "11px ui-monospace, SFMono-Regular, Menlo, monospace";
+      for (let i = 0; i <= 4; i++) {
+        const sv = xDom[0] + ((xDom[1] - xDom[0]) * i) / 4;
+        const px = xFn(sv);
+        c.strokeStyle = T.grid;
+        c.beginPath();
+        c.moveTo(px, box.y);
+        c.lineTo(px, box.y + box.h);
+        c.stroke();
+        c.textAlign = i === 0 ? "left" : i === 4 ? "right" : "center";
+        c.fillText(Math.round(sv) + " km/s", px, box.y + box.h + 15);
+      }
+
+      if (rawData.fit && !state.hidden.fit) {
         const f = rawData.fit;
         c.save();
         c.strokeStyle = "#f59e0b";
         c.setLineDash([5, 4]);
+        c.lineWidth = 1.6;
         c.beginPath();
         c.moveTo(xFn(f.x0), yFn(f.slope * f.x0 + f.intercept));
         c.lineTo(xFn(f.x1), yFn(f.slope * f.x1 + f.intercept));
@@ -1392,15 +1460,17 @@
         c.restore();
       }
 
-      pts.forEach(function (p) {
-        const px = xFn(p.speed_kms);
-        const py = yFn(p.transit_hours);
-        c.fillStyle = "#22d3ee";
-        c.beginPath();
-        c.arc(px, py, 6, 0, Math.PI * 2);
-        c.fill();
-        state.hitTargets.push({ px: px, py: py, r: 14, p: p });
-      });
+      if (!state.hidden.cmes) {
+        pts.forEach(function (p) {
+          const px = xFn(p.speed_kms);
+          const py = yFn(p.transit_hours);
+          c.fillStyle = "#38bdf8";
+          c.beginPath();
+          c.arc(px, py, 6, 0, Math.PI * 2);
+          c.fill();
+          state.hitTargets.push({ px: px, py: py, r: 14, p: p });
+        });
+      }
 
       if (state.hoverX !== null && state.hoverY !== null) {
         let best = null;

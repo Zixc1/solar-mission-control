@@ -56,13 +56,13 @@
   <main id="main-content" class="wrap" role="main">
     {quality_banner}
 
-    <section id="kpi-overview" class="panel kpi-shell" aria-label="Live telemetry ribbon">
-      <div class="section-head compact-head">
+    <section id="kpi-overview" class="kpi-shell" aria-label="Live telemetry ribbon">
+      <div class="kpi-header-bar">
         <div class="head-title-row">
-          <h2>Live Space Weather Telemetry</h2>
+          <span class="kpi-eyebrow">LIVE SPACE WEATHER TELEMETRY</span>
           {help_kpi_ribbon}
         </div>
-        <p>GOES, DSCOVR/ACE L1, Planetary Kp &amp; Kyoto Dst operational overview</p>
+        <span class="muted kpi-sub-note">GOES &middot; DSCOVR/ACE L1 &middot; Planetary Kp &middot; Kyoto Dst</span>
       </div>
       <div class="kpi-grid">{kpi_ribbon_html}</div>
       {forecast_quick_strip_html}
@@ -83,7 +83,7 @@
             <h2 id="risk-heading">Live Operational Risk Monitor</h2>
             {help_risk_monitor}
           </div>
-          <p>Composite hazard gauge, NOAA R/S/G scales &amp; live 24h trace</p>
+          <p>Composite hazard dial, NOAA R/S/G scales &amp; 24h trace</p>
         </div>
         <div class="hero-grid">
           <div class="risk-gauge">
@@ -110,12 +110,12 @@
       </section>
 
       <aside id="alerts-feed-panel" class="panel alerts-feed-panel" aria-labelledby="feed-heading">
-        <div class="section-head">
+        <div class="feed-panel-head">
           <div class="head-title-row">
             <h2 id="feed-heading">Alerts &amp; Event Feed</h2>
             {help_alerts_feed}
           </div>
-          <p>Categorized flares, CMEs, radio bursts &amp; SWPC advisories</p>
+          <a class="feed-view-all" href="#events-section">View All &rarr;</a>
         </div>
         {alerts_feed_html}
       </aside>

@@ -214,3 +214,59 @@ class TestReportConsistency(unittest.TestCase):
                 continue
             self.assertIn("src=", script_open)
         self.assertIsNone(re.search(r"\son[a-z]+\s*=", htm, flags=re.IGNORECASE))
+
+    def test_all_13_chart_series_survive_diagnostics_builder_to_html(self) -> None:
+        import re
+        from solar_mission_control.reporting.plate_registry import PlateRecord
+
+        now = datetime(2026, 5, 10, 12, 0, tzinfo=timezone.utc)
+        cfg = AppConfig()
+        meas = build_measurements(xray=[], protons=[], solar_wind=[], kp=[], dst=[], risk_cfg=cfg.risk, reference_time=now)
+        qual = assess_data_quality(meas, cfg.risk.required_components)
+        risk, outlook = RiskEngine(cfg.risk).assess(meas)
+
+        all_13_keys = [
+            "active_regions",
+            "auroral_boundary",
+            "cme_arrival_windows",
+            "cme_speed_transit",
+            "cmes",
+            "f107",
+            "geomagnetic",
+            "overview",
+            "protons",
+            "risk_timeline",
+            "risk_trend",
+            "solar_wind",
+            "xray",
+        ]
+        diag_payload = {"chart_series": {k: {"sample": [1]} for k in all_13_keys}}
+        snap = build_report_snapshot(
+            run_id="run-13charts",
+            config=cfg,
+            measurements=meas,
+            quality=qual,
+            risk=risk,
+            outlook=outlook,
+            diagnostics=diag_payload,
+        )
+        plates = [
+            PlateRecord(
+                key=k,
+                title=k.replace("_", " ").title(),
+                relative_path=f"figures/{k}.png",
+                observation_time_utc=now.isoformat(),
+                category="figure",
+                plate_number=i,
+                section="forecast" if k in ("risk_timeline", "risk_trend", "geomagnetic", "auroral_boundary") else ("solar-wind" if k == "solar_wind" else "events"),
+            )
+            for i, k in enumerate(all_13_keys, 1)
+        ]
+        htm = render_html_dashboard(snap, plates=plates, asset_prefix="./", static_mode=True)
+        m_chart = re.search(r'<script id="smc-chart-data" type="application/json">(.*?)</script>', htm, re.DOTALL)
+        self.assertIsNotNone(m_chart)
+        parsed = json.loads(m_chart.group(1))
+        self.assertEqual(sorted(parsed.keys()), sorted(all_13_keys))
+        for k in all_13_keys:
+            self.assertIn(f'data-interactive-chart="{k}"', htm)
+        self.assertIn('<span class="plate-num">PLATE 4</span> <strong class="plate-title">', htm)
