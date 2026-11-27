@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import shutil
 from pathlib import Path
 from typing import List
@@ -46,7 +47,6 @@ def export_pages_site(published_dir: str | Path, out_dir: str | Path) -> Path:
         shutil.rmtree(out_root)
     out_root.mkdir(parents=True, exist_ok=True)
 
-    # Copy static shell (excluding service-worker isn't needed; service-worker already bypasses /api and /events)
     src_static = pub_root / "static"
     if src_static.is_dir():
         shutil.copytree(src_static, out_root / "static", dirs_exist_ok=True)
@@ -55,6 +55,13 @@ def export_pages_site(published_dir: str | Path, out_dir: str | Path) -> Path:
         src_file = release_dir / fname
         if src_file.is_file():
             shutil.copy2(src_file, out_root / fname)
+
+    # Backward-compatible filenames expected by online publishing checks
+    if (out_root / "snapshot.json").is_file():
+        shutil.copy2(out_root / "snapshot.json", out_root / "report_snapshot.json")
+    dl_file = os.environ.get("REPORT_DOWNLOAD_FILE", "solar_mission_control_report.pdf").strip() or "solar_mission_control_report.pdf"
+    if (out_root / "report.pdf").is_file() and dl_file != "report.pdf":
+        shutil.copy2(out_root / "report.pdf", out_root / dl_file)
 
     plates: List[PlateRecord] = []
     fig_src = release_dir / "figures"
@@ -76,6 +83,8 @@ def export_pages_site(published_dir: str | Path, out_dir: str | Path) -> Path:
         plates=plates,
         asset_prefix="./",
         static_mode=True,
+        report_download_endpoint=os.environ.get("REPORT_DOWNLOAD_FORM_ENDPOINT"),
+        report_download_file=dl_file,
     )
     atomic_write_text(out_root / "index.html", html_doc)
     atomic_write_text(out_root / ".nojekyll", "")

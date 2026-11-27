@@ -6,11 +6,12 @@ on:
       image:
         description: Docker image tag or digest to publish
         required: false
-        default: zixc1/solar-mission-control:5.5.2
-  push:
-    branches: [main]
+        default: zixc1/solar-mission-control:6.0.0
+  workflow_run:
+    workflows: ["Docker Hub Build and Push"]
+    types: [completed]
   schedule:
-    - cron: "*/1 * * * *"
+    - cron: "*/30 * * * *"
 
 permissions:
   contents: read
@@ -19,10 +20,10 @@ permissions:
 
 concurrency:
   group: github-pages
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 env:
-  DEFAULT_SMC_IMAGE: zixc1/solar-mission-control:5.5.2
+  DEFAULT_SMC_IMAGE: zixc1/solar-mission-control:6.0.0
   RAW_OUTPUT: website
   SITE_DIR: _site
   CACHE_DIR: .container-cache
@@ -31,9 +32,10 @@ env:
 
 jobs:
   generate-report:
-    name: Test image and generate website
+    name: Test Docker Hub image and generate website
+    if: ${{ github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 30
 
     steps:
       - name: Check out repository
@@ -79,22 +81,17 @@ jobs:
         run: |
           set -euo pipefail
           rm -rf "$RAW_OUTPUT" "$SITE_DIR" "$CACHE_DIR"
-          mkdir -p "$RAW_OUTPUT" "$SITE_DIR"
-          mkdir -p "$CACHE_DIR/home"
-          mkdir -p "$CACHE_DIR/matplotlib"
-          mkdir -p "$CACHE_DIR/xdg-cache"
-          mkdir -p "$CACHE_DIR/xdg-config"
-          mkdir -p "$CACHE_DIR/astropy-config"
-          mkdir -p "$CACHE_DIR/astropy-cache"
+          mkdir -p "$RAW_OUTPUT/smc-runtime" "$RAW_OUTPUT/site" "$SITE_DIR"
+          mkdir -p "$CACHE_DIR/home" "$CACHE_DIR/matplotlib" "$CACHE_DIR/xdg-cache" "$CACHE_DIR/xdg-config" "$CACHE_DIR/astropy-config" "$CACHE_DIR/astropy-cache"
 
-      - name: Pull pinned Docker image
+      - name: Pull pinned Docker Hub image
         run: |
           set -euo pipefail
           docker pull "${{ steps.image.outputs.image }}"
           docker image inspect "${{ steps.image.outputs.image }}" \
             --format 'Image ID: {{.Id}} | Created: {{.Created}}'
 
-      - name: Run Docker image regression suite
+      - name: Run container offline self-checks & scenarios
         env:
           SMC_IMAGE: ${{ steps.image.outputs.image }}
         run: |
@@ -109,10 +106,11 @@ jobs:
             --env ASTROPY_CACHE_DIR=/cache/astropy-cache \
             --env MPLBACKEND=Agg \
             --mount type=bind,src="$PWD/$CACHE_DIR",dst=/cache \
-            "$SMC_IMAGE" test | tee regression-results.txt
-          grep -Eq '"all_passed"[[:space:]]*:[[:space:]]*true' regression-results.txt
+            "$SMC_IMAGE" \
+            bash -lc 'python -m solar_mission_control health && python -m solar_mission_control simulate --scenario nominal >/dev/null && python -m solar_mission_control simulate --scenario goes_partial_channels >/dev/null && python -m solar_mission_control simulate --scenario donki_outage >/dev/null' \
+            | tee container-check.json
 
-      - name: Generate current HTML, JSON, figures, and PDF
+      - name: Generate live report and export static site inside container
         env:
           SMC_IMAGE: ${{ steps.image.outputs.image }}
           NASA_API_KEY: ${{ secrets.NASA_API_KEY }}
@@ -125,6 +123,7 @@ jobs:
             --env JSOC_EMAIL \
             --env REPORT_DOWNLOAD_FORM_ENDPOINT \
             --env REPORT_DOWNLOAD_FILE \
+            --env SMC_RUNTIME_DIR=/work/smc-runtime \
             --env HOME=/cache/home \
             --env MPLCONFIGDIR=/cache/matplotlib \
             --env XDG_CACHE_HOME=/cache/xdg-cache \
@@ -133,65 +132,20 @@ jobs:
             --env ASTROPY_CACHE_DIR=/cache/astropy-cache \
             --env MPLBACKEND=Agg \
             --mount type=bind,src="$PWD/$CACHE_DIR",dst=/cache \
-            --mount type=bind,src="$PWD/$RAW_OUTPUT",dst=/app/swrl_report \
+            --mount type=bind,src="$PWD/$RAW_OUTPUT",dst=/work \
             "$SMC_IMAGE" \
-            run \
-            --output-dir /app/swrl_report \
-            --hours-back 72 \
-            --hours-forward 48 \
-            --pdf \
-            --no-psp
+            bash -lc 'python -m solar_mission_control --runtime-dir /work/smc-runtime --no-psp --no-lyra report && python /app/tools/export_pages_site.py --published /work/smc-runtime/published --out /work/site'
 
-      - name: Verify report and correct PDF download target
+      - name: Prepare and verify safe public Pages bundle
         run: |
           set -euo pipefail
-          python3 - <<'PY'
-          from pathlib import Path
-          import re
-
-          output = Path("website")
-          html_path = output / "space_weather_report.html"
-          pdf_path = output / "solar_mission_control_report.pdf"
-          snapshot_path = output / "report_snapshot.json"
-          required = (html_path, pdf_path, snapshot_path)
-          missing = [str(path) for path in required if not path.is_file() or path.stat().st_size == 0]
-          if missing:
-              raise SystemExit("Missing or empty required artifacts: " + ", ".join(missing))
-
-          html = html_path.read_text(encoding="utf-8")
-          html, replacements = re.subn(
-              r'data-report-file="[^"]*"',
-              'data-report-file="solar_mission_control_report.pdf"',
-              html,
-              count=1,
-          )
-          if replacements != 1:
-              raise SystemExit("Could not locate data-report-file in generated HTML")
-          endpoint = "https://formspree.io/f/mqpebbqq"
-          if endpoint not in html:
-              raise SystemExit("Expected Formspree endpoint is absent from generated HTML")
-          html_path.write_text(html, encoding="utf-8")
-          print("Verified HTML, PDF, JSON snapshot, and Formspree configuration.")
-          PY
-
-      - name: Prepare safe public website
-        run: |
-          set -euo pipefail
-          rsync -a --delete \
-            --exclude='*.db' \
-            --exclude='*.db-*' \
-            --exclude='*.sqlite' \
-            --exclude='*.sqlite3' \
-            --exclude='parquet/' \
-            --exclude='fits/' \
-            --exclude='*.fits' \
-            --exclude='*.fit' \
-            "$RAW_OUTPUT/" "$SITE_DIR/"
-          cp "$SITE_DIR/space_weather_report.html" "$SITE_DIR/index.html"
-          touch "$SITE_DIR/.nojekyll"
+          rsync -a --delete "$RAW_OUTPUT/site/" "$SITE_DIR/"
           test -s "$SITE_DIR/index.html"
-          test -s "$SITE_DIR/solar_mission_control_report.pdf"
+          test -s "$SITE_DIR/snapshot.json"
           test -s "$SITE_DIR/report_snapshot.json"
+          test -s "$SITE_DIR/solar_mission_control_report.pdf"
+          grep -Fq 'data-report-file="solar_mission_control_report.pdf"' "$SITE_DIR/index.html"
+          grep -Fq "$REPORT_DOWNLOAD_FORM_ENDPOINT" "$SITE_DIR/index.html"
           if find "$SITE_DIR" -type f \( \
               -name '*.db' -o -name '*.db-*' -o \
               -name '*.sqlite' -o -name '*.sqlite3' -o \
@@ -201,7 +155,6 @@ jobs:
             exit 1
           fi
           find "$SITE_DIR" -maxdepth 3 -type f -printf '%P\n' | sort
-          du -sh "$SITE_DIR"
 
       - name: Configure GitHub Pages
         uses: actions/configure-pages@v5
@@ -211,12 +164,12 @@ jobs:
         with:
           path: ${{ env.SITE_DIR }}
 
-      - name: Upload regression log
+      - name: Upload container self-check log
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: solar-mission-control-regression-results
-          path: regression-results.txt
+          name: solar-mission-control-container-check
+          path: container-check.json
           if-no-files-found: ignore
           retention-days: 14
 

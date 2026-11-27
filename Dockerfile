@@ -6,33 +6,31 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     MPLBACKEND=Agg \
     MPLCONFIGDIR=/tmp/matplotlib \
     XDG_CACHE_HOME=/tmp/cache \
-    HOME=/tmp
+    HOME=/tmp \
+    SMC_PROFILE=service \
+    SMC_RUNTIME_DIR=/var/lib/smc-runtime \
+    SMC_HOST=0.0.0.0 \
+    SMC_PORT=8080 \
+    JSOC_EMAIL=""
 
 WORKDIR /app
 
-RUN apt-get update && apt-get install -y --no-install-recommends \
-      build-essential \
-      gcc \
-      g++ \
-      git \
-      libgl1 \
-      libglib2.0-0 \
-      libxml2 \
-      libxslt1.1 \
-    && rm -rf /var/lib/apt/lists/*
+COPY pyproject.toml LICENSE README.md ./
+COPY src ./src
+COPY migrations ./migrations
+COPY scenarios ./scenarios
+COPY schemas ./schemas
+COPY tools ./tools
 
-COPY requirements.txt ./
-RUN python -m pip install --upgrade pip setuptools wheel \
-    && python -m pip install -r requirements.txt
-
-COPY solar_mission_control.py ./
-
-RUN useradd --create-home --uid 10001 smc \
-    && mkdir -p /app/swrl_report /tmp/matplotlib /tmp/cache \
-    && chown -R smc:smc /app /tmp/matplotlib /tmp/cache
+RUN pip install --no-cache-dir --upgrade pip && \
+    pip install --no-cache-dir ".[plotting,async,service]" && \
+    useradd --create-home --uid 10001 smc && \
+    mkdir -p /var/lib/smc-runtime/private /var/lib/smc-runtime/published /tmp/matplotlib /tmp/cache && \
+    chown -R smc:smc /app /var/lib/smc-runtime /tmp/matplotlib /tmp/cache && \
+    chmod -R 777 /var/lib/smc-runtime /tmp/matplotlib /tmp/cache
 
 USER smc
 
 EXPOSE 8080
-ENTRYPOINT ["python", "solar_mission_control.py"]
-CMD ["health"]
+
+CMD ["python", "-m", "solar_mission_control", "--no-psp", "--no-lyra", "serve", "--with-worker", "--interval", "300", "--science-interval", "1800"]

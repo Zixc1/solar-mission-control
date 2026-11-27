@@ -53,9 +53,23 @@ class TestReportConsistency(unittest.TestCase):
 
             store = SnapshotStore(pub_dir, priv_dir / "staging")
             store.publish(snap, "pub-pages", cfg.configuration_hash())
-            site_dir = export_pages_site(pub_dir, Path(td) / "_site")
+            import os
+            from solar_mission_control.reporting.pdf_report import write_pdf_report as _wpdf
+            _wpdf(snap, Path(td) / "published" / "releases" / "pub-pages" / "report.pdf")
+            orig_ep = os.environ.get("REPORT_DOWNLOAD_FORM_ENDPOINT")
+            os.environ["REPORT_DOWNLOAD_FORM_ENDPOINT"] = "https://formspree.io/f/mqpebbqq"
+            try:
+                site_dir = export_pages_site(pub_dir, Path(td) / "_site")
+            finally:
+                if orig_ep is None:
+                    os.environ.pop("REPORT_DOWNLOAD_FORM_ENDPOINT", None)
+                else:
+                    os.environ["REPORT_DOWNLOAD_FORM_ENDPOINT"] = orig_ep
             page_html = (site_dir / "index.html").read_text(encoding="utf-8")
             self.assertIn("./static/css/dashboard.css", page_html)
             self.assertIn('data-static-mode="true"', page_html)
+            self.assertIn('data-report-file="solar_mission_control_report.pdf"', page_html)
+            self.assertIn("https://formspree.io/f/mqpebbqq", page_html)
+            self.assertTrue((site_dir / "report_snapshot.json").is_file())
             self.assertTrue((site_dir / ".nojekyll").is_file())
             self.assertFalse((site_dir / "telemetry.db").exists())

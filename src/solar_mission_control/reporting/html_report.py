@@ -37,6 +37,8 @@ def render_html_dashboard(
     incidents: Sequence[AlertIncident] = (),
     asset_prefix: str = "/",
     static_mode: bool = False,
+    report_download_endpoint: Optional[str] = None,
+    report_download_file: str = "solar_mission_control_report.pdf",
 ) -> str:
     """Render HTML operational dashboard directly from one immutable ReportSnapshot."""
     snap = snapshot.to_dict() if isinstance(snapshot, ReportSnapshot) else unfreeze_value(snapshot)
@@ -166,6 +168,27 @@ def render_html_dashboard(
     risk_class = "unavailable" if risk_level == "UNAVAILABLE" else risk_level.lower()
     concerns_str = "; ".join(exec_sec["concerns"]) if exec_sec["concerns"] else "Nominal operational status."
 
+    if report_download_endpoint is None and static_mode:
+        import os
+        report_download_endpoint = os.environ.get("REPORT_DOWNLOAD_FORM_ENDPOINT") or ""
+
+    download_section = ""
+    if report_download_endpoint:
+        ep_esc = _esc(report_download_endpoint)
+        file_esc = _esc(report_download_file)
+        download_section = (
+            f'<section id="report-download" class="panel" aria-labelledby="dl-heading">\n'
+            f'  <h2 id="dl-heading">Download Comprehensive PDF Report</h2>\n'
+            f'  <form action="{ep_esc}" method="POST" data-report-file="{file_esc}">\n'
+            f'    <label for="dl-email">Operator / Researcher Email (optional): </label>\n'
+            f'    <input id="dl-email" type="email" name="email" placeholder="name@example.org">\n'
+            f'    <input type="hidden" name="report_file" value="{file_esc}">\n'
+            f'    <button type="submit">Request / Log PDF Download</button>\n'
+            f'  </form>\n'
+            f'  <p><a href="{file_esc}" download>Direct PDF Download ({file_esc})</a> | <a href="report_snapshot.json">Snapshot JSON</a></p>\n'
+            f'</section>'
+        )
+
     return dash_tpl.format(
         asset_prefix=_esc(asset_prefix),
         static_mode=_esc("true" if static_mode else "false"),
@@ -182,6 +205,7 @@ def render_html_dashboard(
         diagnostics_section=diag_html,
         incident_cards=incident_cards_html,
         plates_section=plates_html,
+        download_section=download_section,
         run_id=_esc(snap.get("run_id")),
     )
 
