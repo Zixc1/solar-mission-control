@@ -1,0 +1,32 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "assessment_hash": {
+      "type": "string"
+    },
+    "execution": {
+      "type": "object"
+    },
+    "policy": {
+      "enum": [
+        "as_known_then",
+        "final_revised_truth"
+      ],
+      "type": "string"
+    },
+    "retrospective_analysis": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "policy",
+    "retrospective_analysis",
+    "simulated_at",
+    "configuration_hash",
+    "assessment_hash",
+    "assessment",
+    "execution"
+  ],
+  "title": "ReplayResult",
+  "type": "object"
+}

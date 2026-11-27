@@ -1,0 +1,27 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+build/
+.eggs/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.venv/
+venv/
+
+# Runtime data (never commit private databases, credentials, raw archives, or secrets)
+smc-runtime/
+.env
+*.db
+*.db-wal
+*.db-shm
+*.sqlite3
+
+# Generated artifacts (dist/ is built by tools/build_standalone.py)
+# Keep dist/.gitkeep tracked if desired; ignore local scratch outputs
+*.log
+*.tmp
+.DS_Store
+Thumbs.db

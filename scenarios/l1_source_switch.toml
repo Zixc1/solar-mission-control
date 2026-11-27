@@ -1,0 +1,8 @@
+[scenario]
+id = "l1_source_switch"
+title = "L1 Fleet Divergence & Source Switch"
+description = "DSCOVR and ACE diverge sharply during a southward IMF storm; fleet validation detects divergence and propagates selected L1 source."
+
+[faults]
+stale_minutes = 5
+l1_source_switch = true

@@ -1,0 +1,11 @@
+[scenario]
+id = "nominal"
+title = "Nominal Operational Baseline"
+description = "All required feeds fresh and valid with single active DSCOVR L1 source."
+
+[faults]
+stale_minutes = 5
+missing_xray_long = false
+l1_source_switch = false
+late_dst_revision = false
+donki_429_outage = false

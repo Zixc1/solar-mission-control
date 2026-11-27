@@ -1,0 +1,8 @@
+[scenario]
+id = "alert_channel_failure"
+title = "Partial Alert Destination Failure"
+description = "One alert destination fails while remaining channels succeed independently and failed payload enters audited dead-letter storage."
+
+[faults]
+stale_minutes = 5
+alert_channel_failure = true

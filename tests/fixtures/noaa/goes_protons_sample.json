@@ -1,0 +1,4 @@
+[
+  {"time_tag": "2026-05-10T11:58:00Z", "satellite": 18, "energy": ">=10 MeV", "flux": 0.45},
+  {"time_tag": "2026-05-10T11:58:00Z", "satellite": 18, "energy": ">=50 MeV", "flux": 0.12}
+]

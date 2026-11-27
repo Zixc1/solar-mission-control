@@ -1,0 +1,36 @@
+name: Docker Hub Build and Push
+
+on:
+  push:
+    branches: ["main"]
+    tags: ["v*"]
+  workflow_dispatch:
+
+jobs:
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to Docker Hub
+        uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Build and push zixc1/solar-mission-control
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: deployment/Dockerfile
+          platforms: linux/amd64
+          push: true
+          tags: |
+            zixc1/solar-mission-control:latest
+            zixc1/solar-mission-control:6.0.0
+            zixc1/solar-mission-control:${{ github.sha }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max

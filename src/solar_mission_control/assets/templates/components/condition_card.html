@@ -1,0 +1,18 @@
+<article class="card measurement-card status-{status_class}" data-measurement="{key}" tabindex="0">
+  <header class="card-header">
+    <h3>{title}</h3>
+    <span class="badge status-badge">{status_label}</span>
+  </header>
+  <div class="card-value">{display_value} <span class="unit">{units}</span></div>
+  <details class="provenance">
+    <summary>Provenance &amp; Quality</summary>
+    <dl class="provenance-grid">
+      <dt>Source</dt><dd>{source}</dd>
+      <dt>Observed</dt><dd>{observation_time}</dd>
+      <dt>Retrieved</dt><dd>{retrieved_at}</dd>
+      <dt>Age</dt><dd>{age}</dd>
+      <dt>Frame</dt><dd>{coordinate_frame}</dd>
+      <dt>Flags</dt><dd>{quality_flags}</dd>
+    </dl>
+  </details>
+</article>

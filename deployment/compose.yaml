@@ -1,0 +1,26 @@
+services:
+  solar-mission-control:
+    image: zixc1/solar-mission-control:latest
+    build:
+      context: ..
+      dockerfile: deployment/Dockerfile
+    ports:
+      - "127.0.0.1:8080:8080"
+    environment:
+      SMC_PROFILE: service
+      SMC_RUNTIME_DIR: /var/lib/smc-runtime
+      SMC_HOST: 0.0.0.0
+      SMC_PORT: 8080
+      SMC_API_TOKEN: ${SMC_API_TOKEN:?Set SMC_API_TOKEN for non-loopback service profile}
+      NASA_API_KEY: ${NASA_API_KEY:-DEMO_KEY}
+      JSOC_EMAIL: ${JSOC_EMAIL:-ahmed.abdo@science.tanta.edu.eg}
+      SMC_PUBLIC_ARTIFACTS: ${SMC_PUBLIC_ARTIFACTS:-false}
+      SMC_CORS_ORIGIN: ${SMC_CORS_ORIGIN:-https://zixc1.github.io}
+    volumes:
+      - smc_private:/var/lib/smc-runtime/private
+      - smc_published:/var/lib/smc-runtime/published
+    restart: unless-stopped
+
+volumes:
+  smc_private:
+  smc_published:

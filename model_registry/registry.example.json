@@ -1,0 +1,17 @@
+{
+  "schema_version": "6.0",
+  "models": [
+    {
+      "model_id": "smc_operational_ensemble",
+      "model_version": "6.0.0",
+      "stage": "OPERATIONAL",
+      "family": "physical_ridge_persistence_ensemble",
+      "description": "Burton/O'Brien-McPherron physical model + causal L2 Ridge + issuance persistence",
+      "target_semantics": {
+        "dst": "dst:hourly_point_estimate",
+        "kp": "kp:three_hour_interval"
+      },
+      "spread_interpretation": "member_disagreement_diagnostic_only"
+    }
+  ]
+}

@@ -1,0 +1,16 @@
+.git
+.gitignore
+smc-runtime
+dist
+__pycache__
+*.py[cod]
+.pytest_cache
+.mypy_cache
+.ruff_cache
+.env
+*.db
+*.db-wal
+*.db-shm
+tests
+notebooks
+_site

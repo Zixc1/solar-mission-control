@@ -1,0 +1,11 @@
+<section id="provenance-panel" class="panel provenance-panel" aria-labelledby="provenance-heading">
+  <h2 id="provenance-heading">Operational Provenance &amp; Completeness</h2>
+  <div class="provenance-summary-grid">
+    <div><strong>Selected L1 Source:</strong> <span id="prov-l1-source">{l1_source}</span> ({l1_reason})</div>
+    <div><strong>Required Feeds Ready:</strong> <span>{required_ready}</span></div>
+    <div><strong>Assessment Completeness:</strong> <span class="badge status-{assessment_class}">{assessment_status}</span></div>
+    <div><strong>DONKI Status:</strong> <span>{donki_status}</span></div>
+    <div><strong>Missing / Stale / Invalid:</strong> <span>{missing_summary}</span></div>
+    <div><strong>Config Hash:</strong> <code>{config_hash}</code></div>
+  </div>
+</section>

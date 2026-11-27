@@ -1,0 +1,19 @@
+[Unit]
+Description=Solar Mission Control 6.0 Operational Service
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=smc
+Group=smc
+WorkingDirectory=/opt/solar-mission-control
+EnvironmentFile=/etc/solar-mission-control/smc.env
+ExecStart=/opt/solar-mission-control/.venv/bin/python -m solar_mission_control run --interval 300 --science-interval 1800 --max-cycles 0
+Restart=on-failure
+RestartSec=10
+NoNewPrivileges=yes
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target

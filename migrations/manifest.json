@@ -1,0 +1,35 @@
+{
+  "schema_version": 5,
+  "migrations": [
+    {
+      "version": 1,
+      "migration_id": "0001_baseline",
+      "file": "0001_baseline.sql",
+      "description": "Core telemetry, solar event, and migration tracking tables"
+    },
+    {
+      "version": 2,
+      "migration_id": "0002_observation_provenance",
+      "file": "0002_observation_provenance.sql",
+      "description": "Immutable observation versions, Dst revisions, and despike audit log"
+    },
+    {
+      "version": 3,
+      "migration_id": "0003_forecast_issuance",
+      "file": "0003_forecast_issuance.sql",
+      "description": "Immutable forecast issuance provenance and external forecast archive"
+    },
+    {
+      "version": 4,
+      "migration_id": "0004_incidents_and_deliveries",
+      "file": "0004_incidents_and_deliveries.sql",
+      "description": "Alert incident lifecycle, per-channel deliveries, and dead-letter audit"
+    },
+    {
+      "version": 5,
+      "migration_id": "0005_publication_manifests",
+      "file": "0005_publication_manifests.sql",
+      "description": "Operational run manifests and atomic publication tracking"
+    }
+  ]
+}

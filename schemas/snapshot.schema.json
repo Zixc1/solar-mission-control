@@ -1,0 +1,39 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "conditions": {
+      "type": "object"
+    },
+    "content_hash": {
+      "type": "string"
+    },
+    "data_quality": {
+      "type": "object"
+    },
+    "generated_at": {
+      "type": "string"
+    },
+    "risk": {
+      "type": "object"
+    },
+    "run_id": {
+      "type": "string"
+    },
+    "schema_version": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "schema_version",
+    "run_id",
+    "generated_at",
+    "content_hash",
+    "conditions",
+    "data_quality",
+    "risk",
+    "forecast_outlook",
+    "nowcast"
+  ],
+  "title": "ReportSnapshot",
+  "type": "object"
+}

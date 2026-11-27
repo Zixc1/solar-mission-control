@@ -1,0 +1,40 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "name": {
+      "type": "string"
+    },
+    "product": {
+      "type": "string"
+    },
+    "quality_flags": {
+      "type": "array"
+    },
+    "source": {
+      "type": "string"
+    },
+    "units": {
+      "type": "string"
+    },
+    "value": {
+      "type": [
+        "number",
+        "null"
+      ]
+    }
+  },
+  "required": [
+    "name",
+    "value",
+    "units",
+    "source",
+    "product",
+    "observation_time",
+    "retrieved_at",
+    "provider_issued_at",
+    "quality_status",
+    "quality_flags"
+  ],
+  "title": "ObservationMeasurement",
+  "type": "object"
+}

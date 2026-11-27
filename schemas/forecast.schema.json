@@ -1,0 +1,31 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "available": {
+      "type": "boolean"
+    },
+    "forecast_id": {
+      "type": "string"
+    },
+    "model_version": {
+      "type": "string"
+    },
+    "target_semantics": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "forecast_id",
+    "available",
+    "model_id",
+    "model_version",
+    "configuration_hash",
+    "input_snapshot_id",
+    "issued_at",
+    "target_start",
+    "target_end",
+    "target_semantics"
+  ],
+  "title": "ForecastIssuance",
+  "type": "object"
+}

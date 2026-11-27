@@ -1,0 +1,8 @@
+[scenario]
+id = "late_observation_revision"
+title = "Late Upstream Dst Revision"
+description = "A revised Kyoto Dst arrives 2 hours after the simulated clock; as_known_then keeps the original value while final_revised_truth surfaces the retrospective revision."
+
+[faults]
+stale_minutes = 5
+late_dst_revision = true

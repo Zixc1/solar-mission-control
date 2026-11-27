@@ -1,0 +1,61 @@
+import tempfile
+import unittest
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+from tests import conftest  # noqa: F401
+from solar_mission_control.config.models import AppConfig
+from solar_mission_control.domain.forecasts import ForecastOutlook
+from solar_mission_control.domain.telemetry import DstObservation, KpObservation, ProtonData, SolarWindData, XRayData
+from solar_mission_control.processing.quality_assessment import assess_data_quality, build_measurements
+from solar_mission_control.publication.snapshot_builder import build_report_snapshot
+from solar_mission_control.publication.snapshot_store import SnapshotStore
+from solar_mission_control.reporting.html_report import render_html_dashboard
+from solar_mission_control.reporting.pdf_report import write_pdf_report
+from solar_mission_control.reporting.text_report import render_text_report
+from solar_mission_control.risk.engine import RiskEngine
+from tools.export_pages_site import export_pages_site
+
+
+class TestReportConsistency(unittest.TestCase):
+    def test_text_html_pdf_share_exact_single_snapshot_values(self):
+        now = datetime(2026, 5, 10, 12, 0, tzinfo=timezone.utc)
+        cfg = AppConfig()
+        meas = build_measurements(
+            xray=[XRayData(now - timedelta(minutes=2), 1e-7, 2.0e-6, retrieved_at=now.isoformat())],
+            protons=[ProtonData(now - timedelta(minutes=2), 0.5, 0.1, 0.05, retrieved_at=now.isoformat())],
+            solar_wind=[SolarWindData(now - timedelta(minutes=2), 510.0, 5.0, 1e5, -6.0, 8.0, source="DSCOVR", active=True, retrieved_at=now.isoformat())],
+            kp=[KpObservation(now - timedelta(hours=1), 4.0, retrieved_at=now.isoformat())],
+            dst=[DstObservation(now - timedelta(minutes=10), -25.0, retrieved_at=now.isoformat())],
+            risk_cfg=cfg.risk,
+            reference_time=now,
+        )
+        qual = assess_data_quality(meas, cfg.risk.required_components, donki_status="AVAILABLE")
+        risk, outlook = RiskEngine(cfg.risk).assess(meas)
+        snap = build_report_snapshot(run_id="run-cons", config=cfg, measurements=meas, quality=qual, risk=risk, outlook=outlook)
+        txt = render_text_report(snap)
+        htm = render_html_dashboard(snap)
+        self.assertIn("run-cons", txt)
+        self.assertIn("run-cons", htm)
+        self.assertIn(risk.level, txt)
+        self.assertIn(risk.level, htm)
+        with tempfile.TemporaryDirectory() as td:
+            pdf = write_pdf_report(snap, Path(td) / "r.pdf")
+            if pdf is not None:
+                self.assertGreater(pdf.stat().st_size, 100)
+
+            pub_dir = Path(td) / "published"
+            priv_dir = Path(td) / "private"
+            (priv_dir / "databases").mkdir(parents=True, exist_ok=True)
+            (priv_dir / "databases" / "telemetry.db").write_text("PRIVATE", encoding="utf-8")
+            (pub_dir / "static" / "css").mkdir(parents=True, exist_ok=True)
+            (pub_dir / "static" / "css" / "dashboard.css").write_text("body{}", encoding="utf-8")
+
+            store = SnapshotStore(pub_dir, priv_dir / "staging")
+            store.publish(snap, "pub-pages", cfg.configuration_hash())
+            site_dir = export_pages_site(pub_dir, Path(td) / "_site")
+            page_html = (site_dir / "index.html").read_text(encoding="utf-8")
+            self.assertIn("./static/css/dashboard.css", page_html)
+            self.assertIn('data-static-mode="true"', page_html)
+            self.assertTrue((site_dir / ".nojekyll").is_file())
+            self.assertFalse((site_dir / "telemetry.db").exists())

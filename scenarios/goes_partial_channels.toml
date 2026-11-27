@@ -1,0 +1,8 @@
+[scenario]
+id = "goes_partial_channels"
+title = "GOES Partial X-Ray Channel Outage"
+description = "Short X-ray channel present while long channel is missing; must remain NaN/INVALID (never 0.0) and mark risk assessment incomplete."
+
+[faults]
+stale_minutes = 5
+missing_xray_long = true

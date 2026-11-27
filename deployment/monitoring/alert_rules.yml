@@ -1,0 +1,24 @@
+groups:
+  - name: solar_mission_control
+    rules:
+      - alert: SmcSchemaValidationFailures
+        expr: increase(smc_schema_validation_failures_total[15m]) > 0
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Upstream feed schema validation failure detected"
+      - alert: SmcForecastIssuanceFailure
+        expr: increase(smc_forecast_issuance_failures_total[15m]) > 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Nowcast issuance or archival failure"
+      - alert: SmcRequiredMeasurementStale
+        expr: smc_measurement_age_seconds > 3600
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Required operational measurement exceeds freshness window"

@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Solar Mission Control 6.0 — Forecast Verification Report</title>
+  <style>
+    body { font-family: system-ui, sans-serif; margin: 2rem; background: #0f172a; color: #e2e8f0; }
+    table { border-collapse: collapse; width: 100%; margin-top: 1rem; }
+    th, td { border: 1px solid #334155; padding: 0.5rem 0.75rem; text-align: left; }
+    th { background: #1e293b; }
+    code { color: #38bdf8; }
+  </style>
+</head>
+<body>
+  <main role="main">
+    <h1>Forecast Verification Summary</h1>
+    <p>Truth Mode: <strong>{truth_mode}</strong> | Total Matched Targets: <strong>{total_matched}</strong></p>
+    <table>
+      <thead>
+        <tr><th>Model Version</th><th>Horizon</th><th>N</th><th>MAE</th><th>RMSE</th><th>Skill vs Persistence</th><th>Coverage / Width</th></tr>
+      </thead>
+      <tbody>{verification_rows}</tbody>
+    </table>
+  </main>
+</body>
+</html>

@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Solar Mission Control 6.0 — Operational Dashboard</title>
+  <link rel="stylesheet" href="{asset_prefix}static/css/dashboard.css">
+  <link rel="stylesheet" href="{asset_prefix}static/css/print.css" media="print">
+</head>
+<body class="theme-dark" data-static-mode="{static_mode}">
+  <a class="skip-link" href="#main-content">Skip to main content</a>
+  <header class="topbar" role="banner">
+    <div class="brand">
+      <h1>Solar Mission Control 6.0</h1>
+      <span class="subtitle">Reproducible Space Weather Operations</span>
+    </div>
+    <div class="live-status" aria-label="Live telemetry stream status">
+      <span id="sse-connection-badge" class="badge status-disconnected" role="status">Stream: Connecting</span>
+      <span class="meta-item">Last Event: <time id="meta-last-event">None</time></span>
+      <span class="meta-item">Snapshot: <time id="meta-generated-at">{generated_at}</time></span>
+      <span class="meta-item">Forecast Issued: <time id="meta-forecast-issued">{forecast_issued_at}</time></span>
+      <button id="theme-toggle" type="button" aria-label="Toggle color theme">Theme</button>
+    </div>
+  </header>
+
+  <main id="main-content" role="main">
+    {quality_banner}
+
+    <section id="risk-hero" class="panel risk-hero status-{risk_class}" aria-labelledby="risk-heading">
+      <h2 id="risk-heading">Operational Risk Assessment</h2>
+      <div class="risk-readout">
+        <span class="risk-level">{risk_level}</span>
+        <span class="risk-score">{risk_score_display}</span>
+      </div>
+      <p class="risk-notes">{risk_concerns}</p>
+    </section>
+
+    {provenance_panel}
+
+    <section id="observed-conditions" class="panel" aria-labelledby="obs-heading">
+      <h2 id="obs-heading">1. Observed Conditions</h2>
+      <div class="cards-grid">{condition_cards}</div>
+    </section>
+
+    <section id="forecast-outlook" class="panel" aria-labelledby="fc-heading">
+      <h2 id="fc-heading">2. Forecast Outlook &amp; Operational Nowcast</h2>
+      <div class="forecast-grid">{forecast_section}</div>
+    </section>
+
+    <section id="experimental-diagnostics" class="panel" aria-labelledby="exp-heading">
+      <h2 id="exp-heading">3. Experimental Diagnostics &amp; Science Context</h2>
+      <p class="disclaimer">Experimental diagnostics (ensemble spread = member disagreement, L1 sensitivity, and optional PSP/SunPy science context) do not alter operational risk weights.</p>
+      <div class="diagnostics-grid">{diagnostics_section}</div>
+    </section>
+
+    <section id="incidents-section" class="panel" aria-labelledby="inc-heading">
+      <h2 id="inc-heading">Active Alert Incidents</h2>
+      <div class="cards-grid">{incident_cards}</div>
+    </section>
+
+    <section id="figures-section" class="panel" aria-labelledby="fig-heading">
+      <h2 id="fig-heading">Diagnostic Figures &amp; Imagery Plates</h2>
+      <div class="plates-grid">{plates_section}</div>
+    </section>
+  </main>
+
+  <footer role="contentinfo" class="footer">
+    <p>Run ID: <code>{run_id}</code> | Author: Ahmed.A.E (ahmed.abdo@science.tanta.edu.eg)</p>
+  </footer>
+  <script src="{asset_prefix}static/js/sse_client.js" defer></script>
+  <script src="{asset_prefix}static/js/provenance.js" defer></script>
+  <script src="{asset_prefix}static/js/theme.js" defer></script>
+  <script src="{asset_prefix}static/js/dashboard.js" defer></script>
+</body>
+</html>

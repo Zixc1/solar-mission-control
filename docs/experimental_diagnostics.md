@@ -1,0 +1,11 @@
+# Experimental Diagnostics & Science Context
+
+Experimental diagnostics include:
+- Shue et al. (1998) magnetopause standoff distance
+- Rankine-Hugoniot shock screening
+- Single-viewpoint CME geometric deprojection (explicitly labeled non-stereoscopic)
+- Drag-Based Model CME transit uncertainty (km/s units)
+- L1 inter-spacecraft spread sensitivity
+- Optional Parker Solar Probe (subprocess-isolated PySPEDAS/CDAWeb), STEREO-A, LYRA, and local SunPy Map/TimeSeries context
+
+None of these alter operational risk weights.

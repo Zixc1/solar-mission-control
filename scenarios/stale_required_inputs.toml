@@ -1,0 +1,7 @@
+[scenario]
+id = "stale_required_inputs"
+title = "Stale Required Telemetry Feeds"
+description = "GOES X-ray and proton feeds exceed freshness thresholds; risk score must become None/UNAVAILABLE rather than green NOMINAL."
+
+[faults]
+stale_minutes = 120

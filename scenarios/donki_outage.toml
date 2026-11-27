@@ -1,0 +1,8 @@
+[scenario]
+id = "donki_outage"
+title = "NASA DONKI HTTP 429 Cooldown Outage"
+description = "FLR receives HTTP 429 causing CME and GST to be skipped; DONKI must classify as UNAVAILABLE with all_core_failed=true."
+
+[faults]
+stale_minutes = 5
+donki_429_outage = true

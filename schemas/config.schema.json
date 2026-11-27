@@ -1,0 +1,38 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "general": {
+      "required": [
+        "profile",
+        "runtime_dir"
+      ],
+      "type": "object"
+    },
+    "risk": {
+      "required": [
+        "required_components",
+        "context_only_components"
+      ],
+      "type": "object"
+    },
+    "service": {
+      "required": [
+        "host",
+        "port"
+      ],
+      "type": "object"
+    }
+  },
+  "required": [
+    "general",
+    "acquisition",
+    "l1_policy",
+    "risk",
+    "nowcasting",
+    "publication",
+    "alerting",
+    "service"
+  ],
+  "title": "SolarMissionControlConfig",
+  "type": "object"
+}

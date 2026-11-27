@@ -1,0 +1,47 @@
+[
+  {
+    "name": "Gannon / Mother's Day Storm (May 2024)",
+    "date": "2024-05-10",
+    "peak_kp": 9.0,
+    "min_dst_nt": -412.0,
+    "peak_speed_kms": 980.0,
+    "min_bz_nt": -50.0,
+    "peak_xray_class": "X8.7"
+  },
+  {
+    "name": "Halloween Storm (Oct 2003)",
+    "date": "2003-10-29",
+    "peak_kp": 9.0,
+    "min_dst_nt": -383.0,
+    "peak_speed_kms": 1850.0,
+    "min_bz_nt": -55.0,
+    "peak_xray_class": "X17.2"
+  },
+  {
+    "name": "St. Patrick's Day Storm (Mar 2015)",
+    "date": "2015-03-17",
+    "peak_kp": 8.0,
+    "min_dst_nt": -223.0,
+    "peak_speed_kms": 650.0,
+    "min_bz_nt": -24.0,
+    "peak_xray_class": "C9.1"
+  },
+  {
+    "name": "Bastille Day Storm (Jul 2000)",
+    "date": "2000-07-15",
+    "peak_kp": 9.0,
+    "min_dst_nt": -301.0,
+    "peak_speed_kms": 1100.0,
+    "min_bz_nt": -59.0,
+    "peak_xray_class": "X5.7"
+  },
+  {
+    "name": "October 2024 G4 Storm",
+    "date": "2024-10-10",
+    "peak_kp": 8.7,
+    "min_dst_nt": -335.0,
+    "peak_speed_kms": 1250.0,
+    "min_bz_nt": -45.0,
+    "peak_xray_class": "X1.8"
+  }
+]
