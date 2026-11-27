@@ -112,10 +112,14 @@
       <aside id="alerts-feed-panel" class="panel alerts-feed-panel" aria-labelledby="feed-heading">
         <div class="feed-panel-head">
           <div class="head-title-row">
+            <span class="feed-head-orb" aria-hidden="true"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></span>
             <h2 id="feed-heading">Alerts &amp; Event Feed</h2>
             {help_alerts_feed}
           </div>
-          <a class="feed-view-all" href="#events-section">View All &rarr;</a>
+          <a class="feed-view-all-btn" href="#events-section" aria-label="View All Solar Events" title="Jump to Full Events &amp; CME Section">
+            <span>View All</span>
+            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="7" y1="17" x2="17" y2="7"/><polyline points="7 7 17 7 17 17"/></svg>
+          </a>
         </div>
         {alerts_feed_html}
       </aside>

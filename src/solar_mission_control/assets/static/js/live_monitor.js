@@ -89,18 +89,46 @@
   tickClock();
   window.setInterval(tickClock, 1000);
 
-  // 4. Alerts & Event Feed Category Filter Tabs
+  // 4. Alerts & Event Feed Category Filters + Live Client-Side Search
   const feedBtns = document.querySelectorAll(".feed-filter-btn[data-feed-filter]");
   const feedGroups = document.querySelectorAll(".feed-group[data-feed-group]");
+  const feedSearch = document.getElementById("feed-search-input");
+  let activeFeedCategory = "all";
+
+  function applyFeedFilters() {
+    const q = feedSearch ? String(feedSearch.value || "").trim().toLowerCase() : "";
+    feedGroups.forEach(function (grp) {
+      const catOk = activeFeedCategory === "all" || grp.dataset.feedGroup === activeFeedCategory;
+      if (!catOk) {
+        grp.hidden = true;
+        return;
+      }
+      const cards = grp.querySelectorAll(".feed-card");
+      if (!cards.length) {
+        grp.hidden = q.length > 0;
+        return;
+      }
+      let visibleCount = 0;
+      cards.forEach(function (card) {
+        const hay = (card.dataset.search || card.textContent || "").toLowerCase();
+        const match = !q || hay.indexOf(q) !== -1;
+        card.hidden = !match;
+        if (match) visibleCount++;
+      });
+      grp.hidden = visibleCount === 0;
+    });
+  }
+
   feedBtns.forEach(function (btn) {
     btn.addEventListener("click", function () {
-      const cat = btn.dataset.feedFilter || "all";
+      activeFeedCategory = btn.dataset.feedFilter || "all";
       feedBtns.forEach(function (b) { b.classList.toggle("active", b === btn); });
-      feedGroups.forEach(function (grp) {
-        grp.hidden = cat !== "all" && grp.dataset.feedGroup !== cat;
-      });
+      applyFeedFilters();
     });
   });
+  if (feedSearch) {
+    feedSearch.addEventListener("input", applyFeedFilters);
+  }
 
   // 5. Live Risk Monitor background polling / SSE refresh
   const syncEl = document.getElementById("live-monitor-sync");

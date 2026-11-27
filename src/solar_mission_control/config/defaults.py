@@ -47,7 +47,7 @@ DEFAULT_CONFIG: Dict[str, Any] = {
         "max_xray_age_seconds": 1800,
         "max_proton_age_seconds": 1800,
         "max_solar_wind_age_seconds": 3600,
-        "max_kp_age_seconds": 14400,
+        "max_kp_age_seconds": 25200,
         "max_dst_age_seconds": 14400,
     },
     "nowcasting": {

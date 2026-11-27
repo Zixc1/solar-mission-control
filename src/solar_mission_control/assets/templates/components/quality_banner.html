@@ -1,3 +1,7 @@
 <div id="quality-banner" class="banner status-{banner_class}" role="status" aria-live="polite">
-  <strong>Data Quality: {overall_status}</strong> — {banner_message}
+  <span class="banner-icon" aria-hidden="true">{banner_icon}</span>
+  <div class="banner-copy">
+    <strong class="banner-title">Data Quality: {overall_status}</strong>
+    <p class="banner-desc">{banner_message}</p>
+  </div>
 </div>

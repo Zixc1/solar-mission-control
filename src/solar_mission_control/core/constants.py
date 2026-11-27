@@ -16,7 +16,7 @@ DEFAULT_FRESHNESS_LIMITS_SECONDS = {
     "xray": 1800,
     "protons": 1800,
     "solar_wind": 3600,
-    "kp": 14400,
+    "kp": 25200,
     "dst": 14400,
 }
 

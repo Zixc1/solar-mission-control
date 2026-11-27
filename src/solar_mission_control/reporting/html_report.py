@@ -48,6 +48,10 @@ _SVG_ICONS: Dict[str, str] = {
     "orbit": '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><ellipse cx="12" cy="12" rx="10" ry="4.5" transform="rotate(-30 12 12)"/><ellipse cx="12" cy="12" rx="10" ry="4.5" transform="rotate(30 12 12)"/></svg>',
     "shield": '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>',
     "link": '<svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>',
+    "search": '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>',
+    "check_circle": '<svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true"><path d="M12 2a10 10 0 1 0 10 10A10 10 0 0 0 12 2zm4.71 8.29-5.25 5.25a1 1 0 0 1-1.42 0l-2.75-2.75a1 1 0 1 1 1.42-1.42L10.75 13.4l4.54-4.53a1 1 0 1 1 1.42 1.42z"/></svg>',
+    "alert_triangle": '<svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true"><path d="M12 2.5a1.5 1.5 0 0 1 1.31.77l8.5 15.2A1.5 1.5 0 0 1 20.5 20.7h-17a1.5 1.5 0 0 1-1.31-2.23l8.5-15.2A1.5 1.5 0 0 1 12 2.5zm0 6.2a1 1 0 0 0-1 1v4.2a1 1 0 1 0 2 0V9.7a1 1 0 0 0-1-1zm0 8.5a1.15 1.15 0 1 0 1.15 1.15A1.15 1.15 0 0 0 12 17.2z"/></svg>',
+    "x_circle": '<svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true"><path d="M12 2a10 10 0 1 0 10 10A10 10 0 0 0 12 2zm3.71 12.29a1 1 0 0 1-1.42 1.42L12 13.41l-2.29 2.3a1 1 0 0 1-1.42-1.42L10.59 12l-2.3-2.29a1 1 0 1 1 1.42-1.42L12 10.59l2.29-2.3a1 1 0 1 1 1.42 1.42L13.41 12z"/></svg>',
 }
 
 
@@ -307,25 +311,61 @@ def _render_live_risk_monitor_body(
     risk_raw = snap.get("risk") or {}
     comp = risk_raw.get("component_assessments") or {}
     impacts = compute_system_impacts(risk_raw)
+    avail = bool(risk_raw.get("available"))
+    score_num = risk_raw.get("score")
+    spec_pct = max(0, min(100, round(float(score_num)))) if avail and is_finite_number(score_num) else 0
+    spec_lbl = f"{float(score_num):.0f}/100" if avail and is_finite_number(score_num) else "STANDBY"
 
     r_num = extra.get("r_scale") if extra.get("r_scale") is not None else 0
     s_num = extra.get("s_scale") if extra.get("s_scale") is not None else 0
     g_num = extra.get("g_scale") if extra.get("g_scale") is not None else 0
     geo_eff = str(extra.get("geoeffectiveness") or "Unknown")
 
-    comp_bars = []
-    for label, key, weight in (("X-Ray", "xray", "25%"), ("Protons", "protons", "20%"), ("Geomagnetic", "kp", "30%"), ("Solar Wind", "solar_wind", "25%")):
+    bento_tiles = []
+    dist_vals: List[Tuple[str, float, str]] = []
+    for label, key, weight, ic_name, seg_cls in (
+        ("X-RAY", "xray", 0.25, "bolt", "seg-amber"),
+        ("PROTONS", "protons", 0.20, "wave", "seg-violet"),
+        ("GEOMAG", "kp", 0.30, "compass", "seg-emerald"),
+        ("SOLAR WIND", "solar_wind", 0.25, "wind", "seg-cyan"),
+    ):
         c = comp.get(key) or {}
         sc = c.get("score")
-        pct = max(0, min(100, round(float(sc)))) if is_finite_number(sc) else 0
-        txt = f"{float(sc):.0f}/100" if is_finite_number(sc) else "N/A"
-        bar_cls = "high" if pct >= 60 else ("mod" if pct >= 35 else ("elev" if pct >= 18 else "nom"))
-        comp_bars.append(
-            f'<div class="comp-row">'
-            f'<div class="comp-meta"><span>{_esc(label)} <em>({weight})</em></span><strong>{_esc(txt)}</strong></div>'
+        has_sc = is_finite_number(sc)
+        pct = max(0, min(100, round(float(sc)))) if has_sc else 0
+        txt = f"{float(sc):.0f}" if has_sc else "N/A"
+        dist_vals.append((label, max(2.0, float(sc) * weight) if has_sc else 1.0, seg_cls))
+        if not has_sc:
+            sev_txt, pill_cls, bar_cls = "Stale", "sp-stale", "unavail"
+        elif pct >= 60:
+            sev_txt, pill_cls, bar_cls = "High risk", "sp-x", "high"
+        elif pct >= 35:
+            sev_txt, pill_cls, bar_cls = "Moderate", "sp-m", "mod"
+        elif pct >= 18:
+            sev_txt, pill_cls, bar_cls = "Elevated", "sp-c", "elev"
+        else:
+            sev_txt, pill_cls, bar_cls = "Nominal", "sp-ok", "nom"
+        bento_tiles.append(
+            f'<div class="bento-comp-card">'
+            f'<div class="bento-comp-top">'
+            f'<span class="bento-comp-ic">{_SVG_ICONS[ic_name]}</span>'
+            f'<div><span class="bento-comp-k">{_esc(label)} ({int(weight * 100)}%)</span>'
+            f'<span class="glass-sev-pill {pill_cls}">{_esc(sev_txt)}</span></div>'
+            f'</div>'
+            f'<div class="bento-comp-val">{_esc(txt)}<small>{"" if not has_sc else "/100"}</small></div>'
             f'<div class="comp-track"><div class="comp-fill {bar_cls}" style="width:{pct}%"></div></div>'
             f'</div>'
         )
+
+    tot_w = sum(v for _, v, _ in dist_vals) or 1.0
+    dist_segs = "".join(
+        f'<div class="dist-seg {seg_cls}" style="width:{round((v / tot_w) * 100, 1)}%" title="{_esc(lbl)}"></div>'
+        for lbl, v, seg_cls in dist_vals
+    )
+    dist_legend = "".join(
+        f'<span><i class="dist-dot {seg_cls}"></i>{_esc(lbl.title())} {round((v / tot_w) * 100)}%</span>'
+        for lbl, v, seg_cls in dist_vals
+    )
 
     impact_rows = "".join(
         f'<span class="impact-dot-item"><i class="imp-dot imp-{_esc(str(lvl).lower())}" aria-hidden="true"></i>{_esc(sys_name)}: <strong>{_esc(lvl)}</strong></span>'
@@ -339,13 +379,26 @@ def _render_live_risk_monitor_body(
         f'<span id="live-monitor-age" class="muted">Updated --</span>'
         f'<span id="live-monitor-sync" class="muted">Auto-sync active</span>'
         f'</div>'
+        f'<div class="risk-spectrum-card">'
+        f'<div class="risk-spec-head"><span>OPERATIONAL HAZARD SPECTRUM</span><strong>{_esc(spec_lbl)}</strong></div>'
+        f'<div class="risk-spec-track">'
+        f'<div class="risk-spec-bar"></div>'
+        f'<div class="risk-spec-orb {"orb-off" if not avail else ""}" style="left:{spec_pct}%"></div>'
+        f'</div>'
+        f'<div class="risk-spec-ticks"><span>0</span><span>25</span><span>50</span><span>75</span><span>100</span></div>'
+        f'</div>'
         f'<div class="rsg-strip">'
         f'<div class="rsg-box {_scale_severity_class("R", r_num)}"><span>Radio Blackout</span><strong>{_esc(extra.get("r_scale_label") or "R0 (None)")}</strong></div>'
         f'<div class="rsg-box {_scale_severity_class("S", s_num)}"><span>Solar Radiation</span><strong>{_esc(extra.get("s_scale_label") or "S0 (None)")}</strong></div>'
         f'<div class="rsg-box {_scale_severity_class("G", g_num)}"><span>Geomagnetic</span><strong>{_esc(extra.get("g_scale_label") or "G0 (Quiet)")}</strong></div>'
         f'<div class="rsg-box scale-0"><span>Geoeffectiveness</span><strong>{_esc(geo_eff)}</strong></div>'
         f'</div>'
-        f'<div class="comp-meters">{"".join(comp_bars)}</div>'
+        f'<div class="bento-comp-grid">{"".join(bento_tiles)}</div>'
+        f'<div class="dist-bar-card">'
+        f'<div class="dist-bar-head"><span>WEIGHTED THREAT CONTRIBUTION</span></div>'
+        f'<div class="dist-bar-track">{dist_segs}</div>'
+        f'<div class="dist-legend">{dist_legend}</div>'
+        f'</div>'
         f'<div class="live-spark-wrap">'
         f'<div class="live-spark-head"><span>24H RISK TELEMETRY TRACE</span><em>Hover curve for real value</em></div>'
         f'<div id="live-risk-sparkline" class="live-risk-sparkline"></div>'
@@ -375,36 +428,92 @@ def _render_alerts_event_feed(
             seen_swpc.add(sig)
             swpc_dedup.append(item)
 
-    def _feed_card(kind_cls: str, heading: str, ts_val: Any, body: str, badge_txt: str = "") -> str:
-        t_clean = str(ts_val or "N/A").replace("T", " ")[:19]
-        if len(t_clean) >= 16 and not t_clean.endswith("UTC"):
-            t_clean += " UTC"
-        link_html = (
-            f'<div class="feed-meta-link">{_SVG_ICONS["link"]}<span>{_esc(badge_txt)}</span></div>'
-            if badge_txt
+    radio_total = len(swpc_dedup) + len(rbe_list)
+    total_events = len(flares) + radio_total + len(cmes) + len(incidents)
+
+    # Sentrix 10-bar vertical glowing capsule activity strip
+    raw_bins = [
+        len(flares),
+        max(1, len(flares) // 2) if flares else 0,
+        sum(1 for c in cmes if c.get("is_earth_directed")),
+        len(cmes),
+        len(swpc_dedup),
+        len(rbe_list),
+        len(incidents),
+        min(8, len(flares) + len(cmes)),
+        min(8, radio_total + len(cmes) // 2),
+        total_events,
+    ]
+    max_bin = max(raw_bins + [1])
+    spark_capsules = []
+    for idx, val in enumerate(raw_bins):
+        h_pct = max(18, min(100, round((val / max_bin) * 100))) if val > 0 else 14
+        tone = "cap-red" if (idx in (2, 6) and val > 0) else ("cap-amber" if val > max_bin * 0.45 else "cap-cyan")
+        spark_capsules.append(
+            f'<div class="feed-cap-col"><div class="feed-cap-pill {tone}" style="height:{h_pct}%"></div></div>'
+        )
+    hero_strip = (
+        f'<div class="feed-hero-row">'
+        f'<div class="feed-hero-num"><strong>{total_events}</strong><span>events tracked</span></div>'
+        f'<div class="feed-spark-bars" aria-hidden="true">{"".join(spark_capsules)}</div>'
+        f'</div>'
+    )
+
+    def _feed_card(
+        *,
+        tone_cls: str,
+        icon_cls: str,
+        icon_key: str,
+        pill_cls: str,
+        pill_txt: str,
+        heading: str,
+        ts_val: Any,
+        body: str,
+        status_note: str = "",
+    ) -> str:
+        t_clean = str(ts_val or "N/A").replace("T", " ")[:16]
+        if len(t_clean) >= 16 and not t_clean.endswith("Z"):
+            t_clean += "Z"
+        dot_html = (
+            f'<div class="glass-status-dot"><i class="g-dot {icon_cls}" aria-hidden="true"></i><span>{_esc(status_note)}</span></div>'
+            if status_note
             else ""
         )
+        search_blob = _esc(f"{heading} {pill_txt} {body} {status_note}".lower())
         return (
-            f'<article class="feed-card {kind_cls}">'
-            f'<div class="feed-card-top"><strong>{_esc(heading)}</strong><time>{_esc(t_clean)}</time></div>'
-            f'<p>{_esc(body)}</p>{link_html}'
+            f'<article class="feed-card {tone_cls}" data-search="{search_blob}">'
+            f'<div class="glass-icon-box {icon_cls}">{_SVG_ICONS[icon_key]}</div>'
+            f'<div class="glass-card-main">'
+            f'<div class="glass-card-title">{_esc(heading)}</div>'
+            f'<p class="glass-card-desc">{_esc(body)}</p>'
+            f'{dot_html}'
+            f'</div>'
+            f'<div class="glass-card-aside">'
+            f'<time>{_esc(t_clean)}</time>'
+            f'<span class="glass-sev-pill {pill_cls}">{_esc(pill_txt)}</span>'
+            f'</div>'
             f'</article>'
         )
 
     flare_cards = []
     for f in flares[:10]:
         cls = str(f.get("class_type") or "Flare").strip()
-        sev_cls = "feed-sev-x" if cls.startswith("X") else ("feed-sev-m" if cls.startswith("M") else "feed-sev-c")
-        ar = f" | AR {f['active_region']}" if f.get("active_region") else ""
+        is_x = cls.startswith("X")
+        is_m = cls.startswith("M")
+        ar = f" · AR {f['active_region']}" if f.get("active_region") else ""
         loc = f" ({f['source_location']})" if f.get("source_location") else ""
         linked = f.get("linked_events") or []
         flare_cards.append(
             _feed_card(
-                sev_cls,
-                "X-Ray Flare",
-                f.get("peak_time") or f.get("begin_time"),
-                f"{cls} X-ray flare — GOES peak{loc}{ar}",
-                f"occurred with {len(linked)} linked event(s)" if linked else "",
+                tone_cls="feed-sev-x" if is_x else ("feed-sev-m" if is_m else "feed-sev-c"),
+                icon_cls="gi-red" if is_x else "gi-amber",
+                icon_key="bolt",
+                pill_cls="sp-x" if is_x else ("sp-m" if is_m else "sp-c"),
+                pill_txt=cls,
+                heading="X-Ray Flare",
+                ts_val=f.get("peak_time") or f.get("begin_time"),
+                body=f"GOES peak {cls}{loc}{ar}",
+                status_note=f"Linked to {len(linked)} event(s)" if linked else "",
             )
         )
     flares_block = (
@@ -416,22 +525,38 @@ def _render_alerts_event_feed(
 
     radio_cards = []
     for a in swpc_dedup[:8]:
-        msg = " ".join(str(a.get("message") or "").split())[:155]
+        msg = " ".join(str(a.get("message") or "").split())[:140]
         sev = str(a.get("severity") or "Advisory").upper()
-        cls = "feed-sev-x" if sev in ("WARNING", "EXTREME", "HIGH") else "feed-sev-m"
+        is_warn = sev in ("WARNING", "EXTREME", "HIGH")
         raw_title = str(a.get("alert_type") or "Radio Bursts")
         title = "Radio Bursts" if "radio" in raw_title.lower() or "type" in raw_title.lower() else raw_title
-        radio_cards.append(_feed_card(cls, title, a.get("issue_datetime"), msg, sev))
+        radio_cards.append(
+            _feed_card(
+                tone_cls="feed-sev-x" if is_warn else "feed-sev-m",
+                icon_cls="gi-red" if is_warn else "gi-green",
+                icon_key="radio",
+                pill_cls="sp-x" if is_warn else "sp-ok",
+                pill_txt=sev.title(),
+                heading=title,
+                ts_val=a.get("issue_datetime"),
+                body=msg,
+                status_note="NOAA SWPC Bulletin",
+            )
+        )
     for r in rbe_list[:5]:
         radio_cards.append(
             _feed_card(
-                "feed-sev-m",
-                "Radiation Belt Enhancement",
-                r.get("eventTime") or r.get("start_time"),
-                f"DONKI RBE {r.get('activityID') or ''} detected at geostationary orbit",
+                tone_cls="feed-sev-m",
+                icon_cls="gi-amber",
+                icon_key="wave",
+                pill_cls="sp-m",
+                pill_txt="RBE",
+                heading="Radiation Belt Enhancement",
+                ts_val=r.get("eventTime") or r.get("start_time"),
+                body=f"DONKI RBE {r.get('activityID') or ''} at geostationary orbit",
+                status_note="GEO Electron Flux",
             )
         )
-    radio_total = len(swpc_dedup) + len(rbe_list)
     radio_block = (
         f'<div class="feed-group" data-feed-group="alerts">'
         f'<div class="feed-group-head"><span class="fg-title fg-green">{_SVG_ICONS["radio"]} RADIO BURSTS &amp; SWPC ALERTS</span><span class="feed-count">{radio_total}</span></div>'
@@ -444,15 +569,17 @@ def _render_alerts_event_feed(
         earth = bool(c.get("is_earth_directed"))
         sp = format_number(c.get("speed_kms"), ".0f")
         ha = format_number(c.get("half_angle_deg"), ".0f")
-        cls = "feed-sev-m" if earth else "feed-sev-c"
-        title = f"{'Earth-Directed CME' if earth else 'Coronal Mass Ejection'} · {sp} km/s"
         cme_cards.append(
             _feed_card(
-                cls,
-                title,
-                c.get("start_time"),
-                str(c.get("note") or c.get("activity_id") or f"Half-angle {ha} deg")[:155],
-                f"half-angle {ha} deg" if c.get("half_angle_deg") else "",
+                tone_cls="feed-sev-m" if earth else "feed-sev-c",
+                icon_cls="gi-cyan" if not earth else "gi-amber",
+                icon_key="orbit",
+                pill_cls="sp-m" if earth else "sp-info",
+                pill_txt="Earth CME" if earth else f"{sp} km/s",
+                heading=f"{'Earth-Directed CME' if earth else 'Coronal Mass Ejection'} · {sp} km/s",
+                ts_val=c.get("start_time"),
+                body=str(c.get("note") or c.get("activity_id") or f"Half-angle {ha} deg")[:135],
+                status_note=f"Half-angle {ha} deg" if c.get("half_angle_deg") else "",
             )
         )
     cmes_block = (
@@ -464,11 +591,15 @@ def _render_alerts_event_feed(
 
     inc_cards = [
         _feed_card(
-            "feed-sev-x",
-            f"{inc.title} [{inc.status}]",
-            inc.updated_at,
-            inc.summary,
-            f"Science: {inc.scientific_severity or 'N/A'} | Quality: {inc.data_quality_severity}",
+            tone_cls="feed-sev-x",
+            icon_cls="gi-red",
+            icon_key="shield",
+            pill_cls="sp-x",
+            pill_txt=inc.status,
+            heading=inc.title,
+            ts_val=inc.updated_at,
+            body=inc.summary,
+            status_note=f"Science: {inc.scientific_severity or 'N/A'} | Quality: {inc.data_quality_severity}",
         )
         for inc in incidents[:6]
     ]
@@ -479,19 +610,23 @@ def _render_alerts_event_feed(
         f'</div>'
     )
 
-    filter_tabs = (
-        '<div class="feed-toolbar">'
-        '<div class="feed-filters" role="group" aria-label="Filter alert feed">'
-        '<button type="button" class="feed-filter-btn active" data-feed-filter="all">All</button>'
-        '<button type="button" class="feed-filter-btn" data-feed-filter="flares">Flares</button>'
-        '<button type="button" class="feed-filter-btn" data-feed-filter="alerts">Radio &amp; SWPC</button>'
-        '<button type="button" class="feed-filter-btn" data-feed-filter="cmes">CMEs</button>'
-        '<button type="button" class="feed-filter-btn" data-feed-filter="incidents">Incidents</button>'
-        '</div>'
-        '</div>'
+    search_and_tabs = (
+        f'<div class="feed-search-wrap">'
+        f'{_SVG_ICONS["search"]}'
+        f'<input id="feed-search-input" type="search" placeholder="Search flares, CMEs, alerts..." aria-label="Search alerts and event feed">'
+        f'</div>'
+        f'<div class="feed-toolbar">'
+        f'<div class="feed-filters" role="group" aria-label="Filter alert feed">'
+        f'<button type="button" class="feed-filter-btn active" data-feed-filter="all">All ({total_events})</button>'
+        f'<button type="button" class="feed-filter-btn" data-feed-filter="flares">Flares ({len(flares)})</button>'
+        f'<button type="button" class="feed-filter-btn" data-feed-filter="alerts">Radio ({radio_total})</button>'
+        f'<button type="button" class="feed-filter-btn" data-feed-filter="cmes">CMEs ({len(cmes)})</button>'
+        f'<button type="button" class="feed-filter-btn" data-feed-filter="incidents">Incidents ({len(incidents)})</button>'
+        f'</div>'
+        f'</div>'
     )
 
-    return filter_tabs + f'<div class="feed-scroll">{flares_block}{radio_block}{cmes_block}{inc_block}</div>'
+    return search_and_tabs + hero_strip + f'<div class="feed-scroll">{flares_block}{radio_block}{cmes_block}{inc_block}</div>'
 
 
 def _extract_embedded_chart_data(snap: Dict[str, Any], diag: Dict[str, Any], evs: Dict[str, Any]) -> Dict[str, Any]:
@@ -726,6 +861,11 @@ def render_html_dashboard(
     )
 
     banner_cls = "valid" if qual["overall_status"] == "VALID" else ("stale" if qual["overall_status"] == "DEGRADED" else "unavailable")
+    banner_icon = (
+        _SVG_ICONS["check_circle"]
+        if banner_cls == "valid"
+        else (_SVG_ICONS["alert_triangle"] if banner_cls == "stale" else _SVG_ICONS["x_circle"])
+    )
     banner_msg = (
         "All required operational telemetry feeds are valid and fresh."
         if qual["required_ready"]
@@ -733,6 +873,7 @@ def render_html_dashboard(
     )
     banner_html = banner_tpl.format(
         banner_class=_esc(banner_cls),
+        banner_icon=banner_icon,
         overall_status=_esc(qual["overall_status"]),
         banner_message=_esc(banner_msg),
     )

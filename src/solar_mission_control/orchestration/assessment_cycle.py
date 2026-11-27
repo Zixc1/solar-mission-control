@@ -124,13 +124,23 @@ def _compute_cme_arrivals(acquired: AcquiredTelemetry, now: datetime) -> List[Di
         if not earth:
             continue
         est_dt = parse_utc_timestamp(raw.get("estimated_arrival"))
+        raw_id = str(raw.get("activity_id") or "").strip()
         if est_dt is None and enlil_sims:
             for sim in enlil_sims:
-                if isinstance(sim, dict) and sim.get("estimated_shock_arrival_time"):
-                    cand = parse_utc_timestamp(sim.get("estimated_shock_arrival_time"))
-                    if cand is not None:
-                        est_dt = cand
-                        break
+                if not isinstance(sim, dict) or not sim.get("estimated_shock_arrival_time"):
+                    continue
+                sim_ids = [str(cid).strip() for cid in (sim.get("cmeIDs") or ()) if cid]
+                matched = bool(raw_id and raw_id in sim_ids)
+                if not matched and not sim_ids:
+                    sim_start = parse_utc_timestamp(sim.get("startTime") or sim.get("modelCompletionTime"))
+                    if sim_start is not None and abs((sim_start - start_dt).total_seconds()) <= 21600:
+                        matched = True
+                if not matched:
+                    continue
+                cand = parse_utc_timestamp(sim.get("estimated_shock_arrival_time"))
+                if cand is not None and cand >= start_dt:
+                    est_dt = cand
+                    break
         cme_obj = CME(
             activity_id=str(raw.get("activity_id") or ""),
             start_time=start_dt,
