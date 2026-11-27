@@ -15,6 +15,8 @@ DONKI_ENDPOINTS = {
     "HSS": f"{DONKI_BASE}/HSS",
     "WSAEnlilSimulations": f"{DONKI_BASE}/WSAEnlilSimulations",
     "notifications": f"{DONKI_BASE}/notifications",
+    "MPC": f"{DONKI_BASE}/MPC",
+    "RBE": f"{DONKI_BASE}/RBE",
 }
 
 DONKI_CCMC_ENDPOINTS = {k: f"{DONKI_CCMC_BASE}/{k}" for k in DONKI_ENDPOINTS}

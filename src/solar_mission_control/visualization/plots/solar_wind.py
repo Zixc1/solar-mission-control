@@ -1,4 +1,4 @@
-"""L1 solar wind speed & IMF Bz / |B| stacked diagnostic plot."""
+"""Five-panel L1 solar wind stack (Speed, Density, Log Temperature, Bt/Bz, Newell Coupling)."""
 
 from __future__ import annotations
 
@@ -7,16 +7,9 @@ from typing import Optional, Sequence
 
 from solar_mission_control.domain.telemetry import SolarWindData
 from solar_mission_control.processing.finite_numbers import is_finite_number
+from solar_mission_control.science.coupling import newell_coupling
 from solar_mission_control.visualization.figure_writer import save_figure
-from solar_mission_control.visualization.styles import HAS_MATPLOTLIB, PALETTE, plt
-
-
-def _style_axis(ax) -> None:
-    ax.set_facecolor(PALETTE["panel"])
-    ax.tick_params(colors=PALETTE["text"], labelsize=8)
-    for spine in ax.spines.values():
-        spine.set_color(PALETTE["grid"])
-    ax.grid(True, linestyle="--", alpha=0.35, color=PALETTE["grid"])
+from solar_mission_control.visualization.styles import HAS_MATPLOTLIB, PALETTE, SCALE_COLORS, format_time_axis, plt, style_axis
 
 
 def plot_solar_wind(records: Sequence[SolarWindData], dest_path: Path) -> Optional[Path]:
@@ -24,35 +17,79 @@ def plot_solar_wind(records: Sequence[SolarWindData], dest_path: Path) -> Option
         return None
     ordered = sorted(records, key=lambda r: r.timestamp)
     sp = [(r.timestamp, float(r.speed)) for r in ordered if is_finite_number(r.speed)]
+    dn = [(r.timestamp, float(r.density)) for r in ordered if is_finite_number(r.density) and r.density >= 0]
+    tp = [(r.timestamp, float(r.temperature)) for r in ordered if is_finite_number(r.temperature) and r.temperature > 0]
     bz = [(r.timestamp, float(r.bz)) for r in ordered if is_finite_number(r.bz)]
     bt = [(r.timestamp, float(r.bt)) for r in ordered if is_finite_number(r.bt)]
+    nc = []
+    for r in ordered:
+        c = newell_coupling(r.speed, r.by if is_finite_number(r.by) else 0.0, r.bz)
+        if is_finite_number(c):
+            nc.append((r.timestamp, float(c)))  # type: ignore[arg-type]
 
-    fig, (ax1, ax2) = plt.subplots(2, 1, figsize=(9.0, 5.2), dpi=110, sharex=bool(sp and (bz or bt)))
+    source = ordered[-1].source if ordered else "L1"
+    fig, axes = plt.subplots(5, 1, figsize=(9.6, 10.6), dpi=135, sharex=True, gridspec_kw={"hspace": 0.14})
     fig.patch.set_facecolor(PALETTE["bg"])
-    _style_axis(ax1)
-    _style_axis(ax2)
+    for ax in axes:
+        style_axis(ax)
 
+    # Panel 1: Speed
     if sp:
-        ax1.plot([p[0] for p in sp], [p[1] for p in sp], color=PALETTE["primary"], linewidth=1.3, label="Solar Wind Speed [km/s]")
-        ax1.axhline(500.0, color=PALETTE["secondary"], linestyle="--", linewidth=0.9, alpha=0.8, label="High-Speed Stream (500 km/s)")
-        ax1.set_ylabel("Speed [km/s]", color=PALETTE["text"], fontsize=8)
-        ax1.legend(loc="upper left", fontsize=8)
+        axes[0].plot([p[0] for p in sp], [p[1] for p in sp], color=PALETTE["primary"], lw=1.2)
+        vmax = max(p[1] for p in sp)
+        for lvl, cidx, lbl in ((500.0, 1, "enhanced"), (600.0, 2, "high-speed"), (800.0, 4, "very high")):
+            if lvl <= vmax * 1.15:
+                axes[0].axhline(lvl, color=SCALE_COLORS[cidx], lw=0.8, ls="--", alpha=0.8)
+                axes[0].text(0.985, lvl, lbl, transform=axes[0].get_yaxis_transform(), ha="right", va="bottom", fontsize=7, color=SCALE_COLORS[cidx])
     else:
-        ax1.text(0.5, 0.5, "L1 Plasma Speed Unavailable", transform=ax1.transAxes, ha="center", color=PALETTE["text"])
-    ax1.set_title("L1 Solar Wind Telemetry (Speed & IMF Bz)", color=PALETTE["text"], fontsize=10)
+        axes[0].text(0.5, 0.5, "L1 Plasma Speed Unavailable", transform=axes[0].transAxes, ha="center", color=PALETTE["text"])
+    axes[0].set_ylabel("v [km/s]", color=PALETTE["text"], fontsize=8)
+    axes[0].set_title(f"Solar Wind Stack at L1 ({source})", color=PALETTE["text"], fontsize=10, weight="bold")
 
-    if bz or bt:
+    # Panel 2: Proton Density
+    if dn:
+        axes[1].plot([p[0] for p in dn], [p[1] for p in dn], color=PALETTE["nominal"], lw=1.0)
+    else:
+        axes[1].text(0.5, 0.5, "Proton Density Unavailable", transform=axes[1].transAxes, ha="center", color=PALETTE["muted"], fontsize=8)
+    axes[1].set_ylabel("n_p [cm^-3]", color=PALETTE["text"], fontsize=8)
+
+    # Panel 3: Proton Temperature (log)
+    if tp:
+        axes[2].semilogy([p[0] for p in tp], [p[1] for p in tp], color=PALETTE["tertiary"], lw=1.0)
+    else:
+        axes[2].text(0.5, 0.5, "Proton Temperature Unavailable", transform=axes[2].transAxes, ha="center", color=PALETTE["muted"], fontsize=8)
+    axes[2].set_ylabel("T_p [K]", color=PALETTE["text"], fontsize=8)
+
+    # Panel 4: IMF Bt & Bz
+    if bt or bz:
         if bt:
-            ax2.plot([p[0] for p in bt], [p[1] for p in bt], color="#94a3b8", linewidth=1.0, alpha=0.75, label="IMF |B| [nT]")
+            axes[3].plot([p[0] for p in bt], [p[1] for p in bt], color=PALETTE["muted"], lw=0.9, alpha=0.8, label="|B|")
         if bz:
             xs_bz = [p[0] for p in bz]
             ys_bz = [p[1] for p in bz]
-            ax2.plot(xs_bz, ys_bz, color=PALETTE["secondary"], linewidth=1.2, label="IMF Bz GSM [nT]")
-            ax2.fill_between(xs_bz, ys_bz, 0.0, where=[y < 0.0 for y in ys_bz], color=PALETTE["alert"], alpha=0.28, label="Southward Bz < 0")
-        ax2.axhline(0.0, color=PALETTE["grid"], linestyle=":", linewidth=0.9)
-        ax2.set_ylabel("IMF [nT]", color=PALETTE["text"], fontsize=8)
-        ax2.legend(loc="upper left", fontsize=8)
+            axes[3].plot(xs_bz, ys_bz, color=PALETTE["primary"], lw=1.15, label="Bz (GSM)")
+            try:
+                axes[3].fill_between(xs_bz, ys_bz, 0.0, where=[y < 0.0 for y in ys_bz], color=PALETTE["alert"], alpha=0.25, interpolate=True, label="Southward Bz")
+            except Exception:
+                pass
+        axes[3].axhline(0.0, color=PALETTE["text"], lw=0.7, alpha=0.6)
+        axes[3].legend(loc="upper left", ncol=3, fontsize=7.5)
     else:
-        ax2.text(0.5, 0.5, "L1 Magnetic Field Unavailable", transform=ax2.transAxes, ha="center", color=PALETTE["text"])
+        axes[3].text(0.5, 0.5, "L1 Magnetic Field Unavailable", transform=axes[3].transAxes, ha="center", color=PALETTE["muted"], fontsize=8)
+    axes[3].set_ylabel("B [nT]", color=PALETTE["text"], fontsize=8)
+
+    # Panel 5: Newell Coupling
+    if nc:
+        axes[4].plot([p[0] for p in nc], [p[1] for p in nc], color=PALETTE["secondary"], lw=1.05, label="dPhi_MP/dt")
+        axes[4].axhline(4421.0, color=PALETTE["muted"], lw=0.85, ls="--")
+        axes[4].text(0.985, 4421.0, "long-term avg (4421)", transform=axes[4].get_yaxis_transform(), ha="right", va="bottom", fontsize=7, color=PALETTE["muted"])
+        axes[4].legend(loc="upper left", fontsize=7.5)
+    else:
+        axes[4].text(0.5, 0.5, "Newell Coupling Unavailable", transform=axes[4].transAxes, ha="center", color=PALETTE["muted"], fontsize=8)
+    axes[4].set_ylabel("Newell Coupling", color=PALETTE["text"], fontsize=8)
+    axes[4].set_xlabel("Time (UTC)", color=PALETTE["text"], fontsize=8)
+
+    for ax in axes:
+        format_time_axis(ax)
 
     return save_figure(fig, dest_path)

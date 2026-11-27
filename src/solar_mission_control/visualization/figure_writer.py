@@ -14,8 +14,11 @@ def save_figure(fig: Any, dest_path: str | Path) -> Optional[Path]:
     target = Path(dest_path)
     target.parent.mkdir(parents=True, exist_ok=True)
     try:
-        fig.tight_layout()
-        fig.savefig(str(target), dpi=110)
+        try:
+            fig.tight_layout()
+        except Exception:
+            pass
+        fig.savefig(str(target), dpi=135, facecolor=fig.get_facecolor())
         return target
     finally:
         plt.close(fig)

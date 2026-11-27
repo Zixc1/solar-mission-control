@@ -27,11 +27,16 @@ from solar_mission_control.streaming.state_changes import detect_state_changes
 from solar_mission_control.visualization.interactive_timeline import write_interactive_timeline
 from solar_mission_control.visualization.plots import (
     plot_active_regions,
+    plot_auroral_boundary,
+    plot_cme_arrival_windows,
+    plot_cme_speed_vs_transit,
     plot_cmes,
     plot_f107,
     plot_geomagnetic,
+    plot_overview,
     plot_protons,
     plot_risk_timeline,
+    plot_risk_trend,
     plot_solar_wind,
     plot_xray,
 )
@@ -101,19 +106,33 @@ class PublicationCycle:
         def _write_artifacts(stage_dir: Path, reg: ArtifactRegistry) -> None:
             plates = PlateRegistry()
             manifest_plates: list[PlateRecord] = []
+            unavailable_items: list[Dict[str, Any]] = list(assessed.diagnostics.get("unavailable_plates") or [])
+            plate_num = 0
+
             if self.config.publication.include_plots:
                 fig_dir = stage_dir / "figures"
-                for key, title, caption, path in (
-                    ("xray", "GOES X-Ray Flux", "Primary 0.1-0.8 nm and 0.05-0.4 nm solar X-ray channels.", plot_xray(acquired.xray, fig_dir / "xray_flux.png")),
-                    ("protons", "GOES Proton Flux", "GOES >=10 MeV integral proton flux against the S1 (10 pfu) radiation storm threshold.", plot_protons(acquired.protons, fig_dir / "proton_flux.png")),
-                    ("solar_wind", "L1 Solar Wind", "Recommended L1 solar wind speed and IMF Bz / |B| telemetry.", plot_solar_wind(assessed.cleaned_solar_wind, fig_dir / "solar_wind.png")),
-                    ("geomagnetic", "Geomagnetic Indices", "Planetary Kp index and Kyoto Dst ring current index.", plot_geomagnetic(acquired.kp, acquired.dst, fig_dir / "geomagnetic.png")),
-                    ("risk_timeline", "Operational Risk Timeline", "Hourly operational risk score preserving missing-data gaps.", plot_risk_timeline(assessed.timeline, fig_dir / "risk_timeline.png")),
-                    ("active_regions", "Solar Active Regions", "Top NOAA solar active regions by sunspot area [msh].", plot_active_regions(acquired.active_regions, fig_dir / "active_regions.png")),
-                    ("cmes", "DONKI CME Kinematics", "Coronal mass ejection speeds highlighting Earth-directed events.", plot_cmes(acquired.events.get("cmes") or [], fig_dir / "cme_kinematics.png")),
-                    ("f107", "F10.7 cm Solar Radio Flux", "10.7 cm solar radio flux [sfu].", plot_f107(acquired.f107, fig_dir / "f107_flux.png")),
-                ):
+                cme_arrivals = assessed.diagnostics.get("cme_arrivals") or []
+                trend_info = assessed.diagnostics.get("risk_trend_24h") or {}
+                f107_rows = acquired.f107_cycle or acquired.f107
+
+                figure_specs = (
+                    ("risk_timeline", "forecast", "Historical & Forecast Risk Timeline", "Solid lines are reconstructed history; dashed lines reflect forecast Kp & flare probabilities (gaps preserved).", plot_risk_timeline(assessed.timeline, fig_dir / "risk_timeline.png")),
+                    ("risk_trend", "forecast", "24-Hour Operational Risk Trend", "Rolling 24h composite and component risk trends with robust slope indicator.", plot_risk_trend(assessed.timeline, trend_info, fig_dir / "risk_trend.png")),
+                    ("geomagnetic", "forecast", "Geomagnetic Activity: Observed & Forecast Kp + Dst", "Bar color shows NOAA G-scale; hatched bars are forecast; lower panel tracks Kyoto Dst storm thresholds.", plot_geomagnetic(acquired.kp, acquired.dst, fig_dir / "geomagnetic.png", kp_forecasts=acquired.kp_forecasts)),
+                    ("auroral_boundary", "forecast", "Estimated Equatorward Auroral Boundary", "Kp-derived empirical screening boundary; use OVATION imagery for operational auroral probability.", plot_auroral_boundary(acquired.kp, acquired.kp_forecasts, fig_dir / "auroral_boundary.png")),
+                    ("solar_wind", "solar-wind", "L1 Solar Wind Stack & Newell Coupling", "Speed, proton density, log proton temperature, IMF Bt/Bz (southward fill), and Newell coupling.", plot_solar_wind(assessed.cleaned_solar_wind, fig_dir / "solar_wind.png")),
+                    ("xray", "events", "GOES Soft X-Ray Flux", "Primary 0.1-0.8 nm and 0.05-0.4 nm GOES channels over shaded A-X flare bands.", plot_xray(acquired.xray, fig_dir / "xray_flux.png")),
+                    ("protons", "events", "GOES Integral Proton Flux", "GOES >=10, >=50, and >=100 MeV integral proton flux against NOAA S1-S5 thresholds.", plot_protons(acquired.protons, fig_dir / "proton_flux.png")),
+                    ("active_regions", "events", "NOAA Active-Region Flare Probabilities", "Latest NOAA numbered active-region 24h C / M / X flare probabilities (area fallback when absent).", plot_active_regions(acquired.active_regions, fig_dir / "active_regions.png")),
+                    ("cmes", "events", "DONKI CME Kinematics", "CME plane-of-sky speed vs launch time scaled by half-angle, highlighting Earth-directed events and ETAs.", plot_cmes(acquired.events.get("cmes") or [], fig_dir / "cme_population.png", cme_arrivals=cme_arrivals)),
+                    ("cme_arrival_windows", "events", "Earth-Directed CME Arrival Windows", "Dedicated launch and Earth-arrival screening bands with configurable +/- uncertainty.", plot_cme_arrival_windows(cme_arrivals, fig_dir / "cme_arrival_windows.png")),
+                    ("cme_speed_transit", "events", "CME Speed vs Modeled Transit Time", "Modeled screening transit time versus POS speed (with linear fit when >=3 events).", plot_cme_speed_vs_transit(cme_arrivals, fig_dir / "cme_speed_transit.png")),
+                    ("f107", "events", "F10.7 cm Solar-Cycle Radio Flux", "Monthly/daily F10.7 cm radio flux [sfu] with centered 13-month smooth.", plot_f107(f107_rows, fig_dir / "f107_flux.png")),
+                    ("overview", "events", "Flare Tally & Weighted Risk Breakdown", "72h flare counts by class alongside component risk bars, obs-only total, and blended risk score.", plot_overview(assessed.risk, acquired.events, self.config.risk, fig_dir / "overview.png")),
+                )
+                for key, sec, title, caption, path in figure_specs:
                     if path is not None and path.is_file():
+                        plate_num += 1
                         reg.register_file(f"figure_{key}", path)
                         plates.add(
                             PlateRecord(
@@ -123,6 +142,8 @@ class PublicationCycle:
                                 observation_time_utc=snapshot.generated_at,
                                 category="figure",
                                 caption=caption,
+                                plate_number=plate_num,
+                                section=sec,
                             )
                         )
                         manifest_plates.append(
@@ -133,8 +154,16 @@ class PublicationCycle:
                                 observation_time_utc=snapshot.generated_at,
                                 category="figure",
                                 caption=caption,
+                                plate_number=plate_num,
+                                section=sec,
                             )
                         )
+                    elif key in ("cme_arrival_windows", "cme_speed_transit"):
+                        unavailable_items.append({
+                            "key": key,
+                            "title": title,
+                            "reason": "No Earth-directed CME with a usable arrival estimate in this window.",
+                        })
 
             if self.config.publication.include_images and acquired.imagery_plates:
                 img_dir = stage_dir / "images"
@@ -143,48 +172,51 @@ class PublicationCycle:
                     src_img = Path(str(item.get("staged_path") or ""))
                     if not src_img.is_file() or src_img.suffix.lower() not in {".png", ".jpg", ".jpeg", ".webp", ".gif"}:
                         continue
+                    plate_num += 1
                     dst_img = img_dir / src_img.name
                     shutil.copy2(src_img, dst_img)
                     reg.register_file(f"image_{item['key']}", dst_img)
-                    plates.add(
-                        PlateRecord(
-                            key=str(item["key"]),
-                            title=str(item["title"]),
-                            relative_path=f"/releases/{pub_id}/images/{dst_img.name}",
-                            observation_time_utc=item.get("observation_time_utc"),
-                            context_only=True,
-                            category=str(item.get("category") or "imagery"),
-                            caption=str(item.get("caption") or ""),
-                            source=str(item.get("source") or ""),
-                        )
-                    )
-                    manifest_plates.append(
-                        PlateRecord(
-                            key=str(item["key"]),
-                            title=str(item["title"]),
-                            relative_path=f"images/{dst_img.name}",
-                            observation_time_utc=item.get("observation_time_utc"),
-                            context_only=True,
-                            category=str(item.get("category") or "imagery"),
-                            caption=str(item.get("caption") or ""),
-                            source=str(item.get("source") or ""),
-                        )
-                    )
+                    common_kw = {
+                        "key": str(item["key"]),
+                        "title": str(item["title"]),
+                        "observation_time_utc": item.get("observation_time_utc"),
+                        "context_only": True,
+                        "category": str(item.get("category") or "imagery"),
+                        "caption": str(item.get("caption") or ""),
+                        "source": str(item.get("source") or ""),
+                        "plate_number": plate_num,
+                        "section": "imagery",
+                        "source_dimensions": item.get("source_dimensions"),
+                        "final_dimensions": item.get("final_dimensions"),
+                        "science_fill_percent": item.get("science_fill_percent"),
+                    }
+                    plates.add(PlateRecord(relative_path=f"/releases/{pub_id}/images/{dst_img.name}", **common_kw))
+                    manifest_plates.append(PlateRecord(relative_path=f"images/{dst_img.name}", **common_kw))
 
             plates_manifest_path = stage_dir / "plates_manifest.json"
             atomic_write_json(plates_manifest_path, [p.to_dict() for p in manifest_plates])
             reg.register_file("plates_manifest", plates_manifest_path)
 
+            if unavailable_items:
+                unavail_path = stage_dir / "unavailable_plates.json"
+                atomic_write_json(unavail_path, unavailable_items)
+                reg.register_file("unavailable_plates", unavail_path)
+
             if self.config.publication.write_text:
                 txt_path = stage_dir / "report.txt"
-                atomic_write_text(txt_path, render_text_report(snapshot))
+                atomic_write_text(txt_path, render_text_report(snapshot, plates=manifest_plates))
                 reg.register_file("report_txt", txt_path)
 
             if self.config.publication.write_html:
                 html_path = stage_dir / "index.html"
                 atomic_write_text(
                     html_path,
-                    render_html_dashboard(snapshot, plates=plates.all(), incidents=incidents_objs),
+                    render_html_dashboard(
+                        snapshot,
+                        plates=plates.all(),
+                        incidents=incidents_objs,
+                        unavailable_plates=unavailable_items,
+                    ),
                 )
                 reg.register_file("index_html", html_path)
 

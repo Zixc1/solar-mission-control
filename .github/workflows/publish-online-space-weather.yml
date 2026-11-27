@@ -142,7 +142,7 @@ jobs:
             --mount type=bind,src="$PWD/$CACHE_DIR",dst=/cache \
             --mount type=bind,src="$PWD/$RAW_OUTPUT",dst=/work \
             "$SMC_IMAGE" \
-            bash -lc 'python -m solar_mission_control --runtime-dir /work/smc-runtime --no-psp --no-lyra report && python /app/tools/export_pages_site.py --published /work/smc-runtime/published --out /work/site'
+            bash -lc 'python -m solar_mission_control --runtime-dir /work/smc-runtime --no-psp report && python /app/tools/export_pages_site.py --published /work/smc-runtime/published --out /work/site'
 
       - name: Prepare and verify safe public Pages bundle
         run: |

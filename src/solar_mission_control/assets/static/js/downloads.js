@@ -1,4 +1,4 @@
-/* Report download form (Formspree consent + auto-download), imagery filters, and plate zoom modal. */
+/* Report download (Formspree consent + auto-download), Health CSV, Age Banner, Nav Observer, Filters & Modal. */
 window.SMCDownloads = {
   openArtifact: function (path) {
     if (typeof window !== "undefined") window.open(path, "_blank", "noopener");
@@ -8,7 +8,50 @@ window.SMCDownloads = {
 (function () {
   if (typeof document === "undefined") return;
 
-  // 1. Formspree PDF registration + automatic PDF download
+  // 1. Report Age Banner live updater
+  const ageBanner = document.getElementById("report-age");
+  const genAttr = document.body ? document.body.dataset.generated : "";
+  if (ageBanner && genAttr) {
+    const genDate = new Date(genAttr);
+    function updateAge() {
+      if (Number.isNaN(genDate.getTime())) return;
+      const mins = Math.max(0, (Date.now() - genDate.getTime()) / 60000);
+      let msg = "";
+      let cls = "";
+      if (mins < 30) {
+        msg = "Current snapshot, generated " + Math.round(mins) + " minutes ago.";
+      } else if (mins < 360) {
+        msg = "Snapshot age " + (mins / 60).toFixed(1) + " hours.";
+        cls = "aging";
+      } else {
+        msg = "STALE SNAPSHOT: " + (mins / 60).toFixed(1) + " hours old. Check for updated run.";
+        cls = "stale";
+      }
+      ageBanner.textContent = msg;
+      ageBanner.className = "age-banner " + cls;
+    }
+    updateAge();
+    window.setInterval(updateAge, 60000);
+  }
+
+  // 2. Refresh / Check for update button
+  const refreshBtn = document.getElementById("refresh-now");
+  if (refreshBtn) {
+    refreshBtn.addEventListener("click", function () { window.location.reload(); });
+  }
+
+  // 3. Header button jumping to download form
+  const headerDl = document.getElementById("download-report-open");
+  if (headerDl) {
+    headerDl.addEventListener("click", function () {
+      const sec = document.getElementById("report-download");
+      if (sec) sec.scrollIntoView({ behavior: "smooth" });
+      const emailIn = document.getElementById("download-email");
+      if (emailIn) setTimeout(function () { emailIn.focus(); }, 250);
+    });
+  }
+
+  // 4. Formspree PDF registration + automatic PDF download
   const form = document.getElementById("download-form");
   const statusEl = document.getElementById("download-status");
   const submitBtn = document.getElementById("download-submit");
@@ -58,7 +101,7 @@ window.SMCDownloads = {
         form.reset();
       } catch (err) {
         if (statusEl) {
-          statusEl.textContent = "Form registration failed (" + (err && err.message ? err.message : "network error") + "). You can use Direct PDF Download below.";
+          statusEl.textContent = "Form registration failed (" + (err && err.message ? err.message : "network error") + "). Use Direct PDF Download below.";
         }
       } finally {
         if (submitBtn) submitBtn.disabled = false;
@@ -66,7 +109,78 @@ window.SMCDownloads = {
     });
   }
 
-  // 2. Solar observatory imagery category filters
+  // 5. Data Health CSV export
+  const csvBtn = document.getElementById("download-health-csv");
+  if (csvBtn) {
+    csvBtn.addEventListener("click", function () {
+      const table = document.getElementById("health-table");
+      if (!table) return;
+      const rows = [];
+      table.querySelectorAll("tr").forEach(function (tr) {
+        const cells = Array.from(tr.querySelectorAll("th,td")).map(function (c) {
+          return '"' + String(c.textContent || "").trim().replace(/"/g, '""') + '"';
+        });
+        if (cells.length) rows.push(cells.join(","));
+      });
+      const blob = new Blob([rows.join("\n")], { type: "text/csv;charset=utf-8" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "space_weather_health.csv";
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(function () { URL.revokeObjectURL(url); }, 0);
+    });
+  }
+
+  // 6. Recent runs history loader on static Pages deployment
+  if (document.body && document.body.dataset && document.body.dataset.staticMode === "true") {
+    fetch("./data/history.json")
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (rows) {
+        if (!Array.isArray(rows) || !rows.length) return;
+        const sec = document.getElementById("recent-runs-section");
+        const grid = document.getElementById("recent-runs-grid");
+        if (!sec || !grid) return;
+        const latest = rows.slice(-3).reverse();
+        grid.innerHTML = "";
+        latest.forEach(function (item) {
+          const card = document.createElement("article");
+          card.className = "card";
+          const h3 = document.createElement("h3");
+          h3.textContent = String(item.timestamp || "Unknown").slice(0, 19) + " UTC";
+          const big = document.createElement("div");
+          big.className = "card-value";
+          big.textContent = item.risk === null || item.risk === undefined ? "N/A" : String(Math.round(Number(item.risk))) + "/100";
+          const sub = document.createElement("p");
+          sub.className = "muted";
+          sub.textContent = "Kp " + (item.kp ?? "N/A") + " | Wind " + (item.wind_speed ?? "N/A") + " km/s | Bz " + (item.bz ?? "N/A") + " nT";
+          card.appendChild(h3);
+          card.appendChild(big);
+          card.appendChild(sub);
+          grid.appendChild(card);
+        });
+        sec.hidden = false;
+      })
+      .catch(function () {});
+  }
+
+  // 7. Copy observation time buttons
+  document.querySelectorAll(".copy-time").forEach(function (btn) {
+    btn.addEventListener("click", async function () {
+      const val = btn.dataset.time || "";
+      try {
+        await navigator.clipboard.writeText(val);
+        btn.textContent = "Copied!";
+        setTimeout(function () { btn.textContent = "Copy time"; }, 1800);
+      } catch (_) {
+        btn.textContent = val || "Unavailable";
+      }
+    });
+  });
+
+  // 8. Solar observatory imagery category filters
   const filterBtns = document.querySelectorAll(".filter-btn[data-filter]");
   const imageryCards = document.querySelectorAll(".imagery-grid .plate-card");
   filterBtns.forEach(function (btn) {
@@ -79,7 +193,21 @@ window.SMCDownloads = {
     });
   });
 
-  // 3. Fullscreen zoom lightbox for figures and observatory plates
+  // 9. Sticky nav IntersectionObserver
+  const navLinks = Array.from(document.querySelectorAll('.nav-inner a[href^="#"]'));
+  if (typeof IntersectionObserver !== "undefined" && navLinks.length) {
+    const targets = navLinks.map(function (a) { return document.querySelector(a.getAttribute("href")); }).filter(Boolean);
+    const obs = new IntersectionObserver(function (entries) {
+      entries.forEach(function (entry) {
+        if (entry.isIntersecting) {
+          navLinks.forEach(function (a) { a.classList.toggle("active", a.getAttribute("href") === "#" + entry.target.id); });
+        }
+      });
+    }, { rootMargin: "-25% 0px -65% 0px" });
+    targets.forEach(function (el) { obs.observe(el); });
+  }
+
+  // 10. Fullscreen zoom lightbox for figures and observatory plates
   const modal = document.getElementById("image-modal");
   const modalImg = document.getElementById("modal-image");
   const modalTitle = document.getElementById("modal-title");

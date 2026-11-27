@@ -17,7 +17,9 @@ from solar_mission_control.providers.donki.parsers import (
     parse_flares,
     parse_geomagnetic_storms,
     parse_hss,
+    parse_mpc,
     parse_notifications,
+    parse_rbe,
     parse_seps,
     parse_shocks,
 )
@@ -35,6 +37,8 @@ _PARSERS: Dict[str, Callable[[List[Dict[str, Any]]], List[Any]]] = {
     "HSS": parse_hss,
     "WSAEnlilSimulations": parse_enlil,
     "notifications": parse_notifications,
+    "MPC": parse_mpc,
+    "RBE": parse_rbe,
 }
 
 

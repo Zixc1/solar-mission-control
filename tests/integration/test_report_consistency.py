@@ -41,6 +41,11 @@ class TestReportConsistency(unittest.TestCase):
         self.assertIn("run-cons", htm)
         self.assertIn(risk.level, txt)
         self.assertIn(risk.level, htm)
+        self.assertIn("1. EXECUTIVE SUMMARY", txt)
+        self.assertIn("SYSTEM IMPACT ASSESSMENT", txt)
+        self.assertIn("EXTENDED CCMC DONKI CATALOGUE", txt)
+        self.assertIn("risk-gauge", htm)
+        self.assertIn("live-telemetry-chart", htm)
         with tempfile.TemporaryDirectory() as td:
             pdf = write_pdf_report(snap, Path(td) / "r.pdf")
             if pdf is not None:
@@ -94,5 +99,7 @@ class TestReportConsistency(unittest.TestCase):
             self.assertTrue((site_dir / "images" / "sdo_aia_193.png").is_file())
             self.assertFalse((site_dir / "images" / "leaked.fits").exists())
             self.assertTrue((site_dir / "report_snapshot.json").is_file())
+            self.assertTrue((site_dir / "data" / "dashboard.json").is_file())
+            self.assertTrue((site_dir / "data" / "history.json").is_file())
             self.assertTrue((site_dir / ".nojekyll").is_file())
             self.assertFalse((site_dir / "telemetry.db").exists())

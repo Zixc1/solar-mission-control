@@ -5,20 +5,26 @@ from solar_mission_control.science.cme_geometry_screening import CMEGeometryScre
 from solar_mission_control.science.cme_transit import dbm_transit_hours
 from solar_mission_control.science.cme_uncertainty import estimate_cme_arrival_uncertainty
 from solar_mission_control.science.coupling import (
+    compute_magnetosphere_coupling,
     dawn_dusk_electric_field_mv_m,
     dynamic_pressure_npa,
     imf_clock_angle,
     newell_coupling,
 )
-from solar_mission_control.science.historical_analogs import find_nearest_storm_analog, load_historical_storms
+from solar_mission_control.science.historical_analogs import (
+    find_nearest_storm_analog,
+    find_storm_analogs,
+    load_historical_storms,
+)
 from solar_mission_control.science.magnetopause import MagnetopauseResult, shue_magnetopause_standoff
-from solar_mission_control.science.shock_analysis import ShockDetection, detect_interplanetary_shock
+from solar_mission_control.science.shock_analysis import ShockDetection, detect_interplanetary_shock, magnetic_coplanarity
 
 __all__ = [
     "AuroralScreening",
     "CMEGeometryScreening",
     "MagnetopauseResult",
     "ShockDetection",
+    "compute_magnetosphere_coupling",
     "dawn_dusk_electric_field_mv_m",
     "dbm_transit_hours",
     "detect_interplanetary_shock",
@@ -26,8 +32,10 @@ __all__ = [
     "estimate_auroral_boundary",
     "estimate_cme_arrival_uncertainty",
     "find_nearest_storm_analog",
+    "find_storm_analogs",
     "imf_clock_angle",
     "load_historical_storms",
+    "magnetic_coplanarity",
     "newell_coupling",
     "screen_cme_geometry",
     "shue_magnetopause_standoff",

@@ -44,6 +44,7 @@ class SolarWindData:
     retrieved_at: Optional[str] = None
     provider_issued_at: Optional[str] = None
     payload_hash: Optional[str] = None
+    bx: float = float("nan")
 
 
 @dataclass(frozen=True)

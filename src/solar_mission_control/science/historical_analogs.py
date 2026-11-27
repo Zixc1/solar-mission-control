@@ -41,3 +41,58 @@ def find_nearest_storm_analog(
             best_dist = dist
             best = {**storm, "distance": round(dist, 3)}
     return best
+
+
+def find_storm_analogs(
+    kp: Optional[float],
+    dst_nt: Optional[float] = None,
+    speed_kms: Optional[float] = None,
+    bz_nt: Optional[float] = None,
+    *,
+    top_n: int = 3,
+) -> List[Dict[str, Any]]:
+    """Return top-N normalized storm-pattern analogs (percentage similarity) when disturbed."""
+    kp_ok = is_finite_number(kp)
+    dst_ok = is_finite_number(dst_nt)
+    if not kp_ok and not dst_ok:
+        return []
+    if (kp_ok and float(kp) < 5.0) and (not dst_ok or float(dst_nt) > -50.0):  # type: ignore[arg-type]
+        return []
+    if (not kp_ok) and dst_ok and float(dst_nt) > -50.0:  # type: ignore[arg-type]
+        return []
+
+    storms = load_historical_storms()
+    if not storms:
+        return []
+
+    values = {"kp": kp, "dst": dst_nt, "speed": speed_kms, "bz": bz_nt}
+    ref_keys = {"kp": "peak_kp", "dst": "min_dst_nt", "speed": "peak_speed_kms", "bz": "min_bz_nt"}
+    scales = {"kp": 9.0, "dst": 500.0, "speed": 1200.0, "bz": 50.0}
+    weights = {"kp": 0.35, "dst": 0.30, "speed": 0.20, "bz": 0.15}
+
+    scored: List[Dict[str, Any]] = []
+    for storm in storms:
+        dist = 0.0
+        total_w = 0.0
+        compared: List[str] = []
+        for feat, w in weights.items():
+            obs = values.get(feat)
+            ref = storm.get(ref_keys[feat])
+            if not (is_finite_number(obs) and is_finite_number(ref)):
+                continue
+            diff = min(1.0, abs(float(obs) - float(ref)) / scales[feat])  # type: ignore[arg-type]
+            dist += w * diff
+            total_w += w
+            compared.append(feat)
+        if total_w <= 0.0:
+            continue
+        similarity = max(0.0, 100.0 * (1.0 - dist / total_w))
+        scored.append({
+            **storm,
+            "similarity": round(similarity, 1),
+            "compared_features": compared,
+            "source": "Historical Geomagnetic Storm Reference Catalog",
+            "disclaimer": "Pattern similarity, not severity similarity or an impact forecast",
+        })
+    scored.sort(key=lambda item: float(item["similarity"]), reverse=True)
+    return scored[: max(0, top_n)]

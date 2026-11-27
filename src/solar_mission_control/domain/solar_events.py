@@ -43,6 +43,7 @@ class CME:
     is_earth_directed: bool = False
     is_most_accurate: bool = False
     note: str = ""
+    estimated_arrival: Optional[datetime] = None
 
     def to_dict(self) -> Dict[str, Any]:
         return {
@@ -56,6 +57,7 @@ class CME:
             "is_earth_directed": self.is_earth_directed,
             "is_most_accurate": self.is_most_accurate,
             "note": self.note,
+            "estimated_arrival": self.estimated_arrival.isoformat() if self.estimated_arrival else None,
         }
 
 
@@ -178,4 +180,36 @@ class DonkiNotification:
             "message_type": self.message_type,
             "issue_time": self.issue_time.isoformat() if self.issue_time else None,
             "body": self.body,
+        }
+
+
+@dataclass(frozen=True)
+class MagnetopauseCrossing:
+    mpc_id: str
+    event_time: Optional[datetime]
+    instruments: List[str] = field(default_factory=list)
+    linked_event_ids: List[str] = field(default_factory=list)
+
+    def to_dict(self) -> Dict[str, Any]:
+        return {
+            "mpc_id": self.mpc_id,
+            "event_time": self.event_time.isoformat() if self.event_time else None,
+            "instruments": list(self.instruments),
+            "linked_event_ids": list(self.linked_event_ids),
+        }
+
+
+@dataclass(frozen=True)
+class RadiationBeltEnhancement:
+    rbe_id: str
+    event_time: Optional[datetime]
+    instruments: List[str] = field(default_factory=list)
+    linked_event_ids: List[str] = field(default_factory=list)
+
+    def to_dict(self) -> Dict[str, Any]:
+        return {
+            "rbe_id": self.rbe_id,
+            "event_time": self.event_time.isoformat() if self.event_time else None,
+            "instruments": list(self.instruments),
+            "linked_event_ids": list(self.linked_event_ids),
         }

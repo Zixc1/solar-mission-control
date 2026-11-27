@@ -10,6 +10,8 @@ from solar_mission_control.domain.solar_events import (
     GeomagneticStorm,
     HighSpeedStream,
     InterplanetaryShock,
+    MagnetopauseCrossing,
+    RadiationBeltEnhancement,
     SolarEnergeticParticle,
     SolarFlare,
     WSAEnlilSimulation,
@@ -52,7 +54,15 @@ def parse_cmes(rows: List[Dict[str, Any]]) -> List[CME]:
 
         enlil_list = chosen.get("enlilList")
         enlil_dicts = [e for e in enlil_list if isinstance(e, dict)] if isinstance(enlil_list, list) else []
+        est_arrival = None
+        for e in enlil_dicts:
+            arr = parse_utc_timestamp(e.get("estimatedShockArrivalTime"))
+            if arr is not None:
+                est_arrival = arr
+                break
         earth_gb = any(as_bool(e.get("isEarthGB"), False) for e in enlil_dicts)
+        lon = as_optional_float(chosen.get("longitude"))
+        lon_earth = lon is not None and -45.0 <= lon <= 45.0
 
         out.append(
             CME(
@@ -61,11 +71,12 @@ def parse_cmes(rows: List[Dict[str, Any]]) -> List[CME]:
                 speed_kms=as_optional_float(chosen.get("speed")),
                 half_angle_deg=as_optional_float(chosen.get("halfAngle")),
                 latitude_deg=as_optional_float(chosen.get("latitude")),
-                longitude_deg=as_optional_float(chosen.get("longitude")),
+                longitude_deg=lon,
                 cme_type=str(chosen.get("type") or ""),
-                is_earth_directed=earth_gb or as_bool(chosen.get("isEarthGB"), False),
+                is_earth_directed=(est_arrival is not None) or earth_gb or as_bool(chosen.get("isEarthGB"), False) or lon_earth,
                 is_most_accurate=as_bool(chosen.get("isMostAccurate"), False),
                 note=str(row.get("note") or ""),
+                estimated_arrival=est_arrival,
             )
         )
     return out
@@ -183,6 +194,49 @@ def parse_notifications(rows: List[Dict[str, Any]]) -> List[DonkiNotification]:
                 message_type=str(row.get("messageType") or ""),
                 issue_time=parse_utc_timestamp(row.get("messageIssueTime")),
                 body=str(row.get("messageBody") or ""),
+            )
+        )
+    return out
+
+
+def _linked_ids(row: Dict[str, Any]) -> List[str]:
+    linked = row.get("linkedEvents")
+    if not isinstance(linked, list):
+        return []
+    out: List[str] = []
+    for item in linked:
+        if isinstance(item, dict) and item.get("activityID"):
+            out.append(str(item["activityID"]))
+    return out
+
+
+def parse_mpc(rows: List[Dict[str, Any]]) -> List[MagnetopauseCrossing]:
+    out: List[MagnetopauseCrossing] = []
+    for row in rows:
+        insts = row.get("instruments")
+        names = [str(i.get("displayName", "")) for i in insts if isinstance(i, dict)] if isinstance(insts, list) else []
+        out.append(
+            MagnetopauseCrossing(
+                mpc_id=str(row.get("mpcID") or row.get("activityID") or ""),
+                event_time=parse_utc_timestamp(row.get("eventTime")),
+                instruments=names,
+                linked_event_ids=_linked_ids(row),
+            )
+        )
+    return out
+
+
+def parse_rbe(rows: List[Dict[str, Any]]) -> List[RadiationBeltEnhancement]:
+    out: List[RadiationBeltEnhancement] = []
+    for row in rows:
+        insts = row.get("instruments")
+        names = [str(i.get("displayName", "")) for i in insts if isinstance(i, dict)] if isinstance(insts, list) else []
+        out.append(
+            RadiationBeltEnhancement(
+                rbe_id=str(row.get("rbeID") or row.get("activityID") or ""),
+                event_time=parse_utc_timestamp(row.get("eventTime")),
+                instruments=names,
+                linked_event_ids=_linked_ids(row),
             )
         )
     return out

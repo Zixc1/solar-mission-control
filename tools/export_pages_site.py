@@ -9,7 +9,8 @@ import shutil
 from pathlib import Path
 from typing import List
 
-from solar_mission_control.publication.atomic_writer import atomic_write_text
+from solar_mission_control.publication.atomic_writer import atomic_write_json, atomic_write_text
+from solar_mission_control.publication.serialization import json_safe_value
 from solar_mission_control.reporting.html_report import render_html_dashboard
 from solar_mission_control.reporting.plate_registry import PlateRecord
 
@@ -21,6 +22,7 @@ _ALLOWED_RELEASE_FILES = (
     "interactive_timeline.html",
     "publication_manifest.json",
     "plates_manifest.json",
+    "unavailable_plates.json",
 )
 _SAFE_IMAGE_EXTENSIONS = {".png", ".jpg", ".jpeg", ".webp", ".gif"}
 
@@ -48,6 +50,11 @@ def _load_release_plates(release_dir: Path, out_root: Path, snapshot: dict) -> L
                             category=str(item.get("category") or ("figure" if rel.startswith("figures/") else "imagery")),
                             caption=str(item.get("caption") or ""),
                             source=str(item.get("source") or ""),
+                            plate_number=item.get("plate_number"),
+                            section=str(item.get("section") or ("figures" if rel.startswith("figures/") else "imagery")),
+                            source_dimensions=item.get("source_dimensions"),
+                            final_dimensions=item.get("final_dimensions"),
+                            science_fill_percent=item.get("science_fill_percent"),
                         )
                     )
                 if plates:
@@ -137,6 +144,50 @@ def export_pages_site(published_dir: str | Path, out_dir: str | Path) -> Path:
                 shutil.copy2(img_file, img_dst / img_file.name)
 
     plates = _load_release_plates(release_dir, out_root, snapshot)
+    unavailable_plates = []
+    unavail_src = release_dir / "unavailable_plates.json"
+    if unavail_src.is_file():
+        try:
+            loaded_u = json.loads(unavail_src.read_text(encoding="utf-8"))
+            if isinstance(loaded_u, list):
+                unavailable_plates = loaded_u
+        except (OSError, ValueError):
+            unavailable_plates = []
+
+    data_dir = out_root / "data"
+    data_dir.mkdir(parents=True, exist_ok=True)
+    conds = snapshot.get("conditions") or {}
+    dashboard_data = json_safe_value({
+        "schema_version": snapshot.get("schema_version", "6.0"),
+        "generated_at": snapshot.get("generated_at"),
+        "run_id": snapshot.get("run_id"),
+        "risk": snapshot.get("risk"),
+        "conditions": conds,
+        "forecast_outlook": snapshot.get("forecast_outlook"),
+        "l1_validation": snapshot.get("l1_validation"),
+        "nowcast": snapshot.get("nowcast"),
+        "diagnostics": {
+            k: v for k, v in (snapshot.get("diagnostics") or {}).items()
+            if k != "conditions_extra"
+        },
+        "data_quality": snapshot.get("data_quality"),
+    })
+    atomic_write_json(data_dir / "dashboard.json", dashboard_data)
+
+    history_path = data_dir / "history.json"
+    sw_c = conds.get("solar_wind") or {}
+    gm_c = conds.get("geomagnetic") or {}
+    risk_c = snapshot.get("risk") or {}
+    history_entry = json_safe_value({
+        "timestamp": snapshot.get("generated_at"),
+        "risk": risk_c.get("score"),
+        "level": risk_c.get("level"),
+        "kp": gm_c.get("kp"),
+        "dst": gm_c.get("dst"),
+        "wind_speed": sw_c.get("speed"),
+        "bz": sw_c.get("bz"),
+    })
+    atomic_write_json(history_path, [history_entry])
 
     html_doc = render_html_dashboard(
         snapshot,
@@ -145,6 +196,7 @@ def export_pages_site(published_dir: str | Path, out_dir: str | Path) -> Path:
         static_mode=True,
         report_download_endpoint=os.environ.get("REPORT_DOWNLOAD_FORM_ENDPOINT"),
         report_download_file=dl_file,
+        unavailable_plates=unavailable_plates,
     )
     atomic_write_text(out_root / "index.html", html_doc)
     atomic_write_text(out_root / ".nojekyll", "")

@@ -59,7 +59,7 @@ def write_pdf_report(
     target = Path(dest_path)
     target.parent.mkdir(parents=True, exist_ok=True)
     snap_dict = snapshot.to_dict() if isinstance(snapshot, ReportSnapshot) else dict(snapshot)
-    text = render_text_report(snap_dict)
+    text = render_text_report(snap_dict, plates=plates)
 
     styles = getSampleStyleSheet()
     doc = SimpleDocTemplate(
@@ -88,14 +88,15 @@ def write_pdf_report(
         body,
     ]
 
-    for plate in plates:
+    for idx, plate in enumerate(plates, 1):
         img_path = _resolve_plate_path(plate, base_dir)
         if img_path is None:
             continue
+        pnum = plate.plate_number or idx
         try:
             story.extend([
                 PageBreak(),
-                Paragraph(_xml_escape(plate.title or plate.key), styles["Heading2"]),
+                Paragraph(f"Plate {pnum}: {_xml_escape(plate.title or plate.key)}", styles["Heading2"]),
                 Paragraph(
                     f"Category: {_xml_escape(plate.category)} | "
                     f"Source: {_xml_escape(plate.source or 'Pipeline')} | "

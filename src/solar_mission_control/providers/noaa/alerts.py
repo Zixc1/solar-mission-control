@@ -2,15 +2,95 @@
 
 from __future__ import annotations
 
-from typing import Any, Dict, List
+from datetime import datetime, timedelta
+from typing import Any, Dict, List, Optional, Sequence
 
+from solar_mission_control.core.clock import ensure_utc, utcnow
 from solar_mission_control.domain.enums import ProductStatus
 from solar_mission_control.processing.normalization import get_key
+from solar_mission_control.processing.timestamps import parse_utc_timestamp
 from solar_mission_control.providers.noaa.endpoints import NOAA_ENDPOINTS
 from solar_mission_control.providers.noaa.schemas import validate_swpc_list
 from solar_mission_control.providers.product_result import ProductResult
 from solar_mission_control.transport.client import TransportClient
 from solar_mission_control.transport.fetch_result import FetchResult
+
+
+def _classify_alert_severity(message: str) -> str:
+    upper = (message or "").upper()
+    if any(tok in upper for tok in ("EXTREME", "X10", "G5", "S5", "R5")):
+        return "EXTREME"
+    if any(tok in upper for tok in ("SEVERE", "G4", "S4", "R4", "X1", "X2", "X3", "X4", "X5")):
+        return "MAJOR"
+    if any(tok in upper for tok in ("MODERATE", "G2", "G3", "S2", "S3", "R2", "R3", "M5")):
+        return "MODERATE"
+    return "MINOR"
+
+
+def _classify_alert_type(message: str) -> str:
+    upper = (message or "").upper()
+    if any(tok in upper for tok in ("FLR", "X-RAY", "FLARE")):
+        return "Solar Flare"
+    if "CME" in upper:
+        return "CME"
+    if any(tok in upper for tok in ("GEOMAG", "KP", "K0")):
+        return "Geomagnetic"
+    if "PROTON" in upper:
+        return "Proton Event"
+    return "General"
+
+
+def classify_swpc_alerts(
+    alerts: Sequence[Dict[str, Any]],
+    *,
+    reference_time: Optional[datetime] = None,
+) -> Dict[str, Any]:
+    """Classify SWPC alerts into active, recent 72h, and historical groups (matching v5.8)."""
+    now = ensure_utc(reference_time) if reference_time is not None else utcnow()
+    recent_cutoff = now - timedelta(hours=72)
+    active: List[Dict[str, Any]] = []
+    recent_72h: List[Dict[str, Any]] = []
+    historical: List[Dict[str, Any]] = []
+    by_severity = {"EXTREME": 0, "MAJOR": 0, "MODERATE": 0, "MINOR": 0}
+
+    for item in alerts or ():
+        if not isinstance(item, dict):
+            continue
+        text = str(item.get("message") or item.get("product_text") or "")
+        issued = parse_utc_timestamp(item.get("issue_datetime") or item.get("issue_time") or item.get("time_tag"))
+        upper = text.upper()
+        cancelled = any(tok in upper for tok in ("CANCEL WATCH", "CANCEL WARNING", "CANCEL ALERT"))
+        summary = ("SUMMARY:" in upper) or ("SPACE WEATHER MESSAGE CODE: SUMP" in upper)
+        explicit_end = parse_utc_timestamp(item.get("valid_to") or item.get("expiration_time") or item.get("end_time"))
+        valid_window = (
+            explicit_end >= now
+            if explicit_end is not None
+            else (issued is not None and recent_cutoff <= issued <= now)
+        )
+        sev = _classify_alert_severity(text)
+        enriched = {
+            "product_id": str(item.get("product_id") or ""),
+            "issue_datetime": item.get("issue_datetime") or (issued.isoformat() if issued else "Unknown"),
+            "severity": sev,
+            "alert_type": _classify_alert_type(text),
+            "message": text,
+        }
+        if not cancelled and not summary and valid_window:
+            active.append(enriched)
+            by_severity[sev] = by_severity.get(sev, 0) + 1
+        elif issued is not None and issued >= recent_cutoff:
+            recent_72h.append(enriched)
+        else:
+            historical.append(enriched)
+
+    return {
+        "active": active,
+        "recent_72h": recent_72h,
+        "historical": historical,
+        "active_count": len(active),
+        "recent_72h_count": len(recent_72h),
+        "by_severity": by_severity,
+    }
 
 
 def parse_swpc_alerts_payload(fetch: FetchResult) -> ProductResult[List[Dict[str, Any]]]:

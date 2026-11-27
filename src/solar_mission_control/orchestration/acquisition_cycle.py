@@ -3,21 +3,24 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, timedelta
+import concurrent.futures
 import os
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from solar_mission_control.config.models import AppConfig
+from solar_mission_control.core.clock import utcnow
 from solar_mission_control.domain.enums import ProductStatus
 from solar_mission_control.domain.solar_events import CME, GeomagneticStorm, HighSpeedStream, InterplanetaryShock, SolarEnergeticParticle, SolarFlare
 from solar_mission_control.domain.telemetry import DstObservation, KpObservation, ProtonData, SolarWindData, XRayData
 from solar_mission_control.observability.metrics import MetricsRegistry
 from solar_mission_control.providers.donki import DonkiProvider
-from solar_mission_control.providers.noaa import NoaaSwpcProvider
+from solar_mission_control.providers.lyra import fetch_lyra_level4_png
+from solar_mission_control.providers.noaa import NoaaSwpcProvider, classify_swpc_alerts
 from solar_mission_control.providers.product_result import ProductResult
 from solar_mission_control.providers.psp import PSPProvider
-from solar_mission_control.providers.sunpy import acquire_solar_imagery, load_local_sunpy_context
+from solar_mission_control.providers.sunpy import acquire_solar_imagery, load_local_sunpy_context, query_hek_events
 from solar_mission_control.storage.database import Database
 from solar_mission_control.storage.event_repository import EventRepository
 from solar_mission_control.storage.observation_versions import ObservationVersionRepository
@@ -41,6 +44,10 @@ class AcquiredTelemetry:
     product_results: Dict[str, ProductResult[Any]] = field(default_factory=dict)
     science_context: Dict[str, Any] = field(default_factory=dict)
     imagery_plates: List[Dict[str, Any]] = field(default_factory=list)
+    f107_cycle: List[Dict[str, Any]] = field(default_factory=list)
+    swpc_alerts: List[Dict[str, Any]] = field(default_factory=list)
+    swpc_alerts_classified: Dict[str, Any] = field(default_factory=dict)
+    unavailable_plates: List[Dict[str, Any]] = field(default_factory=list)
 
 
 class AcquisitionCycle:
@@ -94,18 +101,29 @@ class AcquisitionCycle:
         self.ver_repo.save_kp_versions(kp)
         self.ver_repo.save_dst_versions(dst)
 
+        def _donki_records(ep: str) -> List[Dict[str, Any]]:
+            res = donki_res.get(ep)
+            return [item.to_dict() for item in res.records] if res is not None else []
+
         events = {
-            "flares": [f.to_dict() for f in donki_res.get("FLR", ProductResult("donki", "FLR", noaa_res["xray"].transport_status, ProductStatus.EMPTY, [])).records],
-            "cmes": [c.to_dict() for c in donki_res.get("CME", ProductResult("donki", "CME", noaa_res["xray"].transport_status, ProductStatus.EMPTY, [])).records],
-            "cme_analyses": [c.to_dict() for c in donki_res.get("CMEAnalysis", ProductResult("donki", "CMEAnalysis", noaa_res["xray"].transport_status, ProductStatus.EMPTY, [])).records],
-            "storms": [s.to_dict() for s in donki_res.get("GST", ProductResult("donki", "GST", noaa_res["xray"].transport_status, ProductStatus.EMPTY, [])).records],
-            "shocks": [s.to_dict() for s in donki_res.get("IPS", ProductResult("donki", "IPS", noaa_res["xray"].transport_status, ProductStatus.EMPTY, [])).records],
-            "seps": [s.to_dict() for s in donki_res.get("SEP", ProductResult("donki", "SEP", noaa_res["xray"].transport_status, ProductStatus.EMPTY, [])).records],
-            "hss": [s.to_dict() for s in donki_res.get("HSS", ProductResult("donki", "HSS", noaa_res["xray"].transport_status, ProductStatus.EMPTY, [])).records],
+            "flares": _donki_records("FLR"),
+            "cmes": _donki_records("CME"),
+            "cme_analyses": _donki_records("CMEAnalysis"),
+            "storms": _donki_records("GST"),
+            "shocks": _donki_records("IPS"),
+            "seps": _donki_records("SEP"),
+            "hss": _donki_records("HSS"),
+            "wsa_enlil": _donki_records("WSAEnlilSimulations"),
+            "notifications": _donki_records("notifications"),
+            "mpc": _donki_records("MPC"),
+            "rbe": _donki_records("RBE"),
         }
         for etype, elist in events.items():
             if elist:
                 self.event_repo.save_events(etype, elist)
+
+        swpc_alerts = list(noaa_res["swpc_alerts"].records) if "swpc_alerts" in noaa_res else []
+        f107_cycle_rec = list(noaa_res["f107_cycle"].records) if "f107_cycle" in noaa_res else []
 
         return AcquiredTelemetry(
             xray=xray,
@@ -121,6 +139,9 @@ class AcquisitionCycle:
             donki_status=self.donki.last_health.status,
             donki_endpoints=self.donki.last_health.endpoint_status,
             product_results=all_res,
+            f107_cycle=f107_cycle_rec,
+            swpc_alerts=swpc_alerts,
+            swpc_alerts_classified=classify_swpc_alerts(swpc_alerts),
         )
 
     def run_science_context(
@@ -129,15 +150,16 @@ class AcquisitionCycle:
         *,
         include_imagery: bool = True,
     ) -> tuple[Dict[str, Any], List[Dict[str, Any]]]:
-        """Run slower optional science context (PSP + SunPy Fido/observatory imagery) off the risk path."""
-        ctx: Dict[str, Any] = {"context_only": True, "excluded_from_risk": True}
+        """Run slower optional science context (PSP + SunPy Fido/HEK + LYRA + observatory imagery) off risk path."""
+        ctx: Dict[str, Any] = {"context_only": True, "excluded_from_risk": True, "unavailable_plates": []}
         plates: List[Dict[str, Any]] = []
+        img_out_dir = self.science_cache_dir / "latest_imagery"
         if self.psp is not None and self.config.acquisition.enable_psp:
             psp_res = self.psp.fetch_products()
             ctx["psp"] = {k: v.metadata_dict() for k, v in psp_res.items()}
         if include_imagery and self.config.publication.include_images and self.network_enabled:
             plates, sunpy_status = acquire_solar_imagery(
-                output_dir=self.science_cache_dir / "latest_imagery",
+                output_dir=img_out_dir,
                 fits_cache_dir=self.science_cache_dir / "fits",
                 network_enabled=self.network_enabled,
                 enable_sunpy=self.config.acquisition.enable_sunpy_context,
@@ -146,6 +168,51 @@ class AcquisitionCycle:
                 timeout_seconds=self.config.general.network_timeout_seconds,
             )
             ctx["sunpy"] = sunpy_status
+            ctx["unavailable_plates"].extend(sunpy_status.get("unavailable") or [])
+
+            if self.config.acquisition.enable_lyra:
+                lyra_item = fetch_lyra_level4_png(
+                    img_out_dir,
+                    timeout_seconds=min(20, int(self.config.general.network_timeout_seconds)),
+                    network_enabled=self.network_enabled,
+                )
+                if lyra_item is not None:
+                    plates.append(lyra_item)
+                    ctx["lyra"] = {
+                        "available": True,
+                        "filename": lyra_item.get("filename"),
+                        "source": lyra_item.get("source"),
+                        "url": lyra_item.get("url"),
+                        "observation_time_utc": lyra_item.get("observation_time_utc"),
+                    }
+                else:
+                    ctx["lyra"] = {"available": False, "reason": "No valid Level 4 calibrated PNG returned"}
+                    ctx["unavailable_plates"].append({
+                        "key": "proba2_lyra_l4",
+                        "title": "PROBA2/LYRA Level 4 Calibrated Irradiance",
+                        "reason": "LYRA daily PNG unavailable",
+                    })
+
+        if self.config.acquisition.enable_sunpy_context and self.network_enabled:
+            now_dt = utcnow()
+            start_iso = (now_dt - timedelta(days=max(1, int(self.config.acquisition.donki_lookback_days)))).strftime("%Y-%m-%dT%H:%M:%S")
+            end_iso = now_dt.strftime("%Y-%m-%dT%H:%M:%S")
+            try:
+                with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
+                    fut = pool.submit(query_hek_events, start_iso, end_iso, "FL")
+                    hek_rows = fut.result(timeout=12)
+                ctx["hek_flares"] = {
+                    "available": bool(hek_rows),
+                    "count": len(hek_rows),
+                    "sample_classes": [
+                        str(r.get("fl_goescls") or "")
+                        for r in hek_rows[:8]
+                        if isinstance(r, dict) and r.get("fl_goescls")
+                    ],
+                }
+            except Exception as exc:
+                ctx["hek_flares"] = {"available": False, "count": 0, "error": type(exc).__name__}
+
         if local_sunpy_products and self.config.acquisition.enable_sunpy_context:
             items = load_local_sunpy_context(local_sunpy_products)
             ctx["sunpy_local"] = [

@@ -15,5 +15,6 @@ NOAA_ENDPOINTS = {
     "probabilities": f"{NOAA_BASE}/json/solar_probabilities.json",
     "active_regions": f"{NOAA_BASE}/json/solar_regions.json",
     "f107": f"{NOAA_BASE}/json/f107_cm_flux.json",
+    "f107_cycle": f"{NOAA_BASE}/json/solar-cycle/f10-7cm-flux.json",
     "alerts": f"{NOAA_BASE}/products/alerts.json",
 }

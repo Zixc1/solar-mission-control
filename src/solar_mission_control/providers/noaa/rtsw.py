@@ -73,6 +73,7 @@ def parse_rtsw_payloads(plasma_fetch: FetchResult, mag_fetch: FetchResult) -> Pr
             continue
         src = normalize_l1_source_name(str(get_key(row, "source", default="UNKNOWN")))
         rec = merged.setdefault((ts, src), {"active": False})
+        rec["bx"] = as_float(get_key(row, "bx_gsm", "bx"), MISSING)
         rec["bz"] = as_float(get_key(row, "bz_gsm", "bz"), MISSING)
         rec["by"] = as_float(get_key(row, "by_gsm", "by"), MISSING)
         rec["bt"] = as_float(get_key(row, "bt"), MISSING)
@@ -83,6 +84,7 @@ def parse_rtsw_payloads(plasma_fetch: FetchResult, mag_fetch: FetchResult) -> Pr
         speed = float(rec.get("speed", MISSING))
         density = float(rec.get("density", MISSING))
         temp = float(rec.get("temperature", MISSING))
+        bx = float(rec.get("bx", MISSING))
         bz = float(rec.get("bz", MISSING))
         by = float(rec.get("by", MISSING))
         bt = float(rec.get("bt", MISSING))
@@ -98,6 +100,7 @@ def parse_rtsw_payloads(plasma_fetch: FetchResult, mag_fetch: FetchResult) -> Pr
                 bz=bz,
                 by=by,
                 bt=bt,
+                bx=bx,
                 source=src,
                 active=bool(rec.get("active", False)),
                 retrieved_at=plasma_fetch.retrieved_at or mag_fetch.retrieved_at,

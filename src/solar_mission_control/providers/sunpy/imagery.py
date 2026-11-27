@@ -9,6 +9,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
+from solar_mission_control.processing.timestamps import parse_utc_timestamp
+from solar_mission_control.providers.stereo.geometry import estimate_stereo_a_separation_deg
 from solar_mission_control.transport.image_download import download_image
 
 logger = logging.getLogger(__name__)
@@ -151,19 +153,130 @@ def _check_sunpy_env() -> Dict[str, Any]:
     return info
 
 
+def _image_metrics(path: Path, threshold: int = 12) -> Dict[str, Any]:
+    """Compute image pixel dimensions and science-content fill percentage (v5.8)."""
+    try:
+        import numpy as np
+        from PIL import Image
+    except ImportError:
+        return {}
+    if not path.is_file():
+        return {}
+    try:
+        with Image.open(path) as img:
+            rgb = np.asarray(img.convert("RGB"))
+            signal = np.max(rgb, axis=2) > threshold
+            return {
+                "width": int(img.width),
+                "height": int(img.height),
+                "science_fill_percent": round(float(signal.mean() * 100.0), 1),
+            }
+    except Exception:
+        return {}
+
+
+def _crop_science_content(path: Path, threshold: int = 12, padding_fraction: float = 0.04) -> Path:
+    """Trim broad empty black borders while retaining solar/coronal field (v5.8)."""
+    try:
+        import numpy as np
+        from PIL import Image
+    except ImportError:
+        return path
+    if not path.is_file():
+        return path
+    try:
+        with Image.open(path) as src:
+            rgb = src.convert("RGB")
+            arr = np.asarray(rgb)
+            signal = np.max(arr, axis=2) > threshold
+            min_row_px = max(4, int(arr.shape[1] * 0.01))
+            min_col_px = max(4, int(arr.shape[0] * 0.01))
+            ys = np.where(signal.sum(axis=1) >= min_row_px)[0]
+            xs = np.where(signal.sum(axis=0) >= min_col_px)[0]
+            if not len(xs) or not len(ys):
+                return path
+            left, right = int(xs[0]), int(xs[-1]) + 1
+            top, bottom = int(ys[0]), int(ys[-1]) + 1
+            pad_x = int((right - left) * padding_fraction)
+            pad_y = int((bottom - top) * padding_fraction)
+            box = (
+                max(0, left - pad_x),
+                max(0, top - pad_y),
+                min(rgb.width, right + pad_x),
+                min(rgb.height, bottom + pad_y),
+            )
+            cropped = rgb.crop(box)
+            if path.suffix.lower() in (".jpg", ".jpeg"):
+                cropped.save(path, "JPEG", quality=95, subsampling=0, optimize=True)
+            else:
+                cropped.save(path, "PNG", optimize=True)
+    except Exception:
+        return path
+    return path
+
+
+def _fido_file_count(result: Any) -> int:
+    try:
+        return int(getattr(result, "file_num", 0) or 0)
+    except (TypeError, ValueError):
+        return 0
+
+
 def _latest_fido_slice(result: Any) -> Any:
-    """Pick the single latest record from a Fido search response without fetching everything."""
+    """Return a one-row Fido block containing the newest timed record across all blocks."""
+    time_names = ("end time", "start time", "time", "date", "date-obs", "end_time", "start_time", "date_obs")
+    best_slice = None
+    best_stamp: Optional[datetime] = None
+    fallback = None
+
+    def _ts(val: Any) -> Optional[datetime]:
+        if val is None:
+            return None
+        if isinstance(val, datetime):
+            return val.replace(tzinfo=timezone.utc) if val.tzinfo is None else val.astimezone(timezone.utc)
+        cand = getattr(val, "datetime", None)
+        if isinstance(cand, datetime):
+            return cand.replace(tzinfo=timezone.utc) if cand.tzinfo is None else cand.astimezone(timezone.utc)
+        parsed = parse_utc_timestamp(val)
+        if parsed is not None:
+            return parsed
+        try:
+            from astropy.time import Time
+            dt = Time(val).to_datetime(timezone=timezone.utc)
+            return dt.replace(tzinfo=timezone.utc) if dt.tzinfo is None else dt.astimezone(timezone.utc)
+        except Exception:
+            return None
+
     for block in result or ():
         try:
             length = len(block)
         except TypeError:
             continue
-        if length:
-            try:
-                return block[-1:]
-            except Exception:
-                continue
-    return None
+        if not length:
+            continue
+        try:
+            fallback = block[-1:]
+        except Exception:
+            pass
+        colnames = list(getattr(block, "colnames", []) or [])
+        col_map = {str(c).lower(): c for c in colnames}
+        cols = [col_map[t] for t in time_names if t in col_map]
+        for idx in range(length):
+            row_dt = None
+            for col in cols:
+                try:
+                    row_dt = _ts(block[idx][col])
+                except Exception:
+                    row_dt = None
+                if row_dt is not None:
+                    break
+            if row_dt is not None and (best_stamp is None or row_dt > best_stamp):
+                best_stamp = row_dt
+                try:
+                    best_slice = block[idx : idx + 1]
+                except Exception:
+                    pass
+    return best_slice if best_slice is not None else fallback
 
 
 def _render_fits_with_sunpy(
@@ -276,44 +389,60 @@ def _try_sunpy_fido_plate(
     source_label = "SunPy Fido / VSO FITS"
 
     if kind == "aia":
-        res = Fido.search(
-            a.Time(end - 3 * u.hour, end),
-            a.Instrument("AIA"),
-            a.Wavelength(int(entry["wavelength"]) * u.angstrom),
-            a.Sample(45 * u.minute),
-        )
-        if getattr(res, "file_num", 0):
-            selected = _latest_fido_slice(res)
+        wl = int(entry["wavelength"]) * u.angstrom
+        for desc, attrs in (
+            ("VSO 3h sampled", (a.Time(end - 3 * u.hour, end), a.Instrument("AIA"), a.Wavelength(wl), a.Sample(45 * u.minute))),
+            ("VSO 3h unsampled", (a.Time(end - 3 * u.hour, end), a.Instrument("AIA"), a.Wavelength(wl))),
+        ):
+            res = Fido.search(*attrs)
+            if _fido_file_count(res):
+                selected = _latest_fido_slice(res)
+                if selected is not None:
+                    source_label = f"SunPy Fido / {desc}"
+                    break
     elif kind in ("hmi_mag", "hmi_cont"):
         physobs = a.Physobs.los_magnetic_field if kind == "hmi_mag" else a.Physobs.intensity
-        res = Fido.search(
-            a.Time(end - 12 * u.hour, end),
-            a.Instrument.hmi,
-            physobs,
-            a.Sample(60 * u.minute),
-        )
-        if getattr(res, "file_num", 0):
-            selected = _latest_fido_slice(res)
-        elif jsoc_email:
+        for desc, attrs in (
+            ("VSO 24h sampled", (a.Time(end - 24 * u.hour, end), a.Instrument.hmi, physobs, a.Sample(45 * u.minute))),
+            ("VSO 24h unsampled", (a.Time(end - 24 * u.hour, end), a.Instrument.hmi, physobs)),
+        ):
+            try:
+                res = Fido.search(*attrs)
+                if _fido_file_count(res):
+                    selected = _latest_fido_slice(res)
+                    if selected is not None:
+                        source_label = f"SunPy Fido / {desc}"
+                        break
+            except Exception:
+                continue
+        if selected is None and jsoc_email:
             series = "hmi.M_45s" if kind == "hmi_mag" else "hmi.Ic_45s"
             res = Fido.search(
-                a.Time(end - 6 * u.hour, end),
+                a.Time(end - 24 * u.hour, end),
                 a.jsoc.Series(series),
                 a.jsoc.Notify(jsoc_email),
             )
-            if getattr(res, "file_num", 0):
+            if _fido_file_count(res):
                 selected = _latest_fido_slice(res)
                 source_label = f"SunPy Fido / JSOC ({series})"
     elif kind in ("lasco_c2", "lasco_c3"):
         det = "C2" if kind == "lasco_c2" else "C3"
-        res = Fido.search(
-            a.Time(end - 24 * u.hour, end),
-            a.Instrument("LASCO"),
-            a.Detector(det),
-            a.Sample(60 * u.minute),
-        )
-        if getattr(res, "file_num", 0):
-            selected = _latest_fido_slice(res)
+        for hours in (24, 72):
+            for desc, attrs in (
+                (f"VSO {hours}h sampled", (a.Time(end - hours * u.hour, end), a.Instrument("LASCO"), a.Detector(det), a.Sample(60 * u.minute))),
+                (f"VSO {hours}h unsampled", (a.Time(end - hours * u.hour, end), a.Instrument("LASCO"), a.Detector(det))),
+            ):
+                try:
+                    res = Fido.search(*attrs)
+                    if _fido_file_count(res):
+                        selected = _latest_fido_slice(res)
+                        if selected is not None:
+                            source_label = f"SunPy Fido / {desc}"
+                            break
+                except Exception:
+                    continue
+            if selected is not None:
+                break
 
     if selected is None:
         return None, None, "No matching VSO/JSOC FITS records in search window"
@@ -356,6 +485,7 @@ def acquire_solar_imagery(
         "quicklook_count": 0,
         "failed_count": 0,
         "items": [],
+        "unavailable": [],
     }
     if not network_enabled:
         return [], status
@@ -368,11 +498,17 @@ def acquire_solar_imagery(
 
     acquired: List[Dict[str, Any]] = []
     use_fido = bool(enable_sunpy and env_info["sunpy_available"] and env_info["fido_available"])
+    stereo_sep = estimate_stereo_a_separation_deg()
 
     for entry in _IMAGERY_CATALOG:
         key = entry["key"]
         if entry["category"] == "stereo" and not enable_stereo:
             continue
+        title = (
+            f"{entry['title']} ({stereo_sep:+.1f} deg HEE)"
+            if entry["category"] == "stereo"
+            else entry["title"]
+        )
 
         plate_ok = False
         obs_time: Optional[str] = None
@@ -380,6 +516,9 @@ def acquire_solar_imagery(
         method = ""
         dest_file: Optional[Path] = None
         err_msg: Optional[str] = None
+        src_dims: Optional[str] = None
+        fin_dims: Optional[str] = None
+        fill_pct: Optional[float] = None
 
         # 1. Try authentic SunPy Fido VSO/JSOC FITS rendering when applicable
         if use_fido and entry["sunpy_kind"] != "quicklook":
@@ -388,7 +527,7 @@ def acquire_solar_imagery(
                 with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
                     fut = pool.submit(
                         _try_sunpy_fido_plate,
-                        entry,
+                        {**entry, "title": title},
                         png_target,
                         fits_dir,
                         jsoc_email=jsoc_email.strip(),
@@ -399,6 +538,12 @@ def acquire_solar_imagery(
                     source_label = fido_src
                     method = "sunpy_fido_fits"
                     dest_file = png_target
+                    pre = _image_metrics(png_target)
+                    _crop_science_content(png_target)
+                    post = _image_metrics(png_target)
+                    src_dims = f"{pre['width']} x {pre['height']}" if pre.get("width") else None
+                    fin_dims = f"{post['width']} x {post['height']}" if post.get("width") else src_dims
+                    fill_pct = post.get("science_fill_percent", pre.get("science_fill_percent"))
                     status["fits_rendered_count"] += 1
                 else:
                     err_msg = fido_err or "Fido returned no output"
@@ -426,6 +571,13 @@ def acquire_solar_imagery(
                     source_label = "Official Observatory Quicklook"
                     method = "quicklook_fallback" if entry["sunpy_kind"] != "quicklook" else "quicklook"
                     dest_file = dl.path
+                    pre = _image_metrics(dl.path)
+                    if key.startswith(("sdo_", "lasco_", "stereo_")):
+                        _crop_science_content(dl.path)
+                    post = _image_metrics(dl.path)
+                    src_dims = f"{pre['width']} x {pre['height']}" if pre.get("width") else None
+                    fin_dims = f"{post['width']} x {post['height']}" if post.get("width") else src_dims
+                    fill_pct = post.get("science_fill_percent", pre.get("science_fill_percent"))
                     status["quicklook_count"] += 1
                     err_msg = None
                     break
@@ -434,7 +586,7 @@ def acquire_solar_imagery(
         if plate_ok and dest_file is not None:
             acquired.append({
                 "key": key,
-                "title": entry["title"],
+                "title": title,
                 "caption": entry["caption"],
                 "category": entry["category"],
                 "source": source_label,
@@ -442,13 +594,21 @@ def acquire_solar_imagery(
                 "observation_time_utc": obs_time,
                 "filename": dest_file.name,
                 "staged_path": str(dest_file),
+                "source_dimensions": src_dims,
+                "final_dimensions": fin_dims,
+                "science_fill_percent": fill_pct,
             })
         else:
             status["failed_count"] += 1
+            status["unavailable"].append({
+                "key": key,
+                "title": title,
+                "reason": err_msg or "Observatory image unavailable",
+            })
 
         status["items"].append({
             "key": key,
-            "title": entry["title"],
+            "title": title,
             "category": entry["category"],
             "method": method or "unavailable",
             "source": source_label or "Unavailable",

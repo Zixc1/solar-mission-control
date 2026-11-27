@@ -143,6 +143,7 @@ class SolarMissionControlApp:
             ctx, plates = self.acquisition_cycle.run_science_context()
             acquired.science_context = ctx
             acquired.imagery_plates = plates
+            acquired.unavailable_plates = list(ctx.get("unavailable_plates") or [])
         self.last_acquired = acquired
         return self.assess_and_publish(acquired, run_id=rid, dry_run_alerts=dry_run_alerts)
 
