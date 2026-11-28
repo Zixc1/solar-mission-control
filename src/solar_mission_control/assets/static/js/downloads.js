@@ -34,10 +34,63 @@ window.SMCDownloads = {
     window.setInterval(updateAge, 60000);
   }
 
-  // 2. Refresh / Check for update button
+  // 2. Smart Force Refresh / Check for update button
   const refreshBtn = document.getElementById("refresh-now");
+  function forceCacheBustReload(versionTag) {
+    try {
+      const url = new URL(window.location.href);
+      url.searchParams.set("v", versionTag || String(Date.now()));
+      window.location.replace(url.toString());
+    } catch (_) {
+      window.location.reload();
+    }
+  }
   if (refreshBtn) {
-    refreshBtn.addEventListener("click", function () { window.location.reload(); });
+    const defaultLabel = refreshBtn.textContent || "Force Refresh";
+    refreshBtn.addEventListener("click", async function (event) {
+      if (event && event.shiftKey) {
+        forceCacheBustReload(String(Date.now()));
+        return;
+      }
+      if (refreshBtn.classList.contains("update-available")) {
+        forceCacheBustReload(refreshBtn.dataset.nextVersion || String(Date.now()));
+        return;
+      }
+      const ds = (document.body && document.body.dataset) ? document.body.dataset : {};
+      const isStatic = ds.staticMode === "true";
+      const curGen = ds.generated || "";
+      const curRun = ds.runId || "";
+      const endpoint = isStatic
+        ? ("./data/dashboard.json?t=" + Date.now())
+        : ("/api/v1/snapshots/latest?t=" + Date.now());
+      const syncEl = document.getElementById("live-monitor-sync");
+
+      refreshBtn.disabled = true;
+      refreshBtn.textContent = "Checking...";
+      try {
+        const resp = await fetch(endpoint, { cache: "no-store" });
+        if (!resp.ok) throw new Error("HTTP " + resp.status);
+        const d = await resp.json();
+        const hasNewGen = !!(d && d.generated_at && d.generated_at !== curGen);
+        const hasNewRun = !!(d && d.run_id && curRun && d.run_id !== curRun);
+        if (hasNewGen || hasNewRun) {
+          forceCacheBustReload(d.generated_at || d.run_id || String(Date.now()));
+          return;
+        }
+        refreshBtn.disabled = false;
+        refreshBtn.textContent = "Up to date";
+        if (syncEl) {
+          syncEl.textContent = "Latest snapshot active (" + new Date().toISOString().slice(11, 19) + " UTC)";
+        }
+        window.setTimeout(function () {
+          if (!refreshBtn.classList.contains("update-available")) {
+            refreshBtn.textContent = defaultLabel;
+          }
+        }, 3000);
+      } catch (_) {
+        window.location.reload();
+      }
+    });
   }
 
   // 3. Header button jumping to download form

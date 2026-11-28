@@ -90,6 +90,14 @@ body.theme-light .topbar.site-header { color: #f8fafc; }
 }
 .btn-pill:hover { background: rgba(56, 189, 248, 0.14); border-color: var(--accent); }
 .btn-pill[aria-pressed="true"] { background: rgba(56, 189, 248, 0.22); border-color: #38bdf8; color: #e0f2fe; }
+.btn-pill-link { text-decoration: none; }
+.btn-pill.update-available {
+  border-color: #22c55e;
+  background: rgba(34, 197, 94, 0.18);
+  color: #dcfce7;
+  box-shadow: 0 0 0 1px rgba(34, 197, 94, 0.35);
+}
+body.theme-light .btn-pill.update-available { color: #dcfce7; }
 .btn-icon { flex-shrink: 0; }
 .risk-pill {
   padding: 0.36rem 0.88rem;

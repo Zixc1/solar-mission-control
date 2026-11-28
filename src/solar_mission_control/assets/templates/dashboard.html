@@ -10,7 +10,7 @@
   <link rel="stylesheet" href="{asset_prefix}static/css/dashboard.css">
   <link rel="stylesheet" href="{asset_prefix}static/css/print.css" media="print">
 </head>
-<body class="theme-dark" data-static-mode="{static_mode}" data-generated="{generated_at}">
+<body class="theme-dark" data-static-mode="{static_mode}" data-generated="{generated_at}" data-run-id="{run_id}">
   <a class="skip-link" href="#main-content">Skip to main content</a>
   <header class="topbar site-header" role="banner">
     <div class="topbar-row">
@@ -30,7 +30,8 @@
         </button>
         <button id="fullscreen-toggle" type="button" class="btn-pill" aria-pressed="false" aria-label="Toggle fullscreen monitor view">Fullscreen</button>
         <button id="theme-toggle" type="button" class="btn-pill" aria-label="Toggle color theme">Light theme</button>
-        <button id="refresh-now" type="button" class="btn-pill" aria-label="Check for updated report">Check for update</button>
+        <button id="refresh-now" type="button" class="btn-pill" aria-label="Force check and reload latest published snapshot" title="Check for a newer published snapshot and bypass browser cache">Force Refresh</button>
+        {header_rebuild_link}
         <div class="risk-pill status-{risk_class}">{risk_level} &nbsp; {risk_score_display}</div>
       </div>
     </div>

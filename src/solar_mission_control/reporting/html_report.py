@@ -813,6 +813,7 @@ def render_html_dashboard(
     report_download_endpoint: Optional[str] = None,
     report_download_file: str = "solar_mission_control_report.pdf",
     unavailable_plates: Sequence[Dict[str, Any]] = (),
+    rebuild_workflow_url: Optional[str] = None,
 ) -> str:
     """Render HTML operational dashboard directly from one immutable ReportSnapshot."""
     snap = snapshot.to_dict() if isinstance(snapshot, ReportSnapshot) else unfreeze_value(snapshot)
@@ -1091,6 +1092,21 @@ def render_html_dashboard(
         import os
         report_download_endpoint = os.environ.get("REPORT_DOWNLOAD_FORM_ENDPOINT") or ""
 
+    if rebuild_workflow_url is None and static_mode:
+        import os
+        rebuild_workflow_url = os.environ.get(
+            "SMC_REBUILD_WORKFLOW_URL",
+            "https://github.com/Zixc1/solar-mission-control/actions/workflows/publish-online-space-weather.yml",
+        ).strip()
+
+    header_rebuild_link = ""
+    if static_mode and rebuild_workflow_url and rebuild_workflow_url.startswith("https://"):
+        header_rebuild_link = (
+            f'<a id="rebuild-workflow-link" class="btn-pill btn-pill-link" '
+            f'href="{_esc(rebuild_workflow_url)}" target="_blank" rel="noopener noreferrer" '
+            f'title="Open GitHub Actions to run Publish Online Space Weather Website">Rebuild Site</a>'
+        )
+
     download_section = ""
     header_download_btn = ""
     if report_download_endpoint:
@@ -1136,6 +1152,7 @@ def render_html_dashboard(
         forecast_issued_at=_esc(fc["nowcast_issued_at"]),
         quality_banner=banner_html,
         header_download_btn=header_download_btn,
+        header_rebuild_link=header_rebuild_link,
         kpi_ribbon_html=kpi_ribbon_html,
         forecast_quick_strip_html=forecast_quick_strip_html,
         risk_class=_esc(risk_class),

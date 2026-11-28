@@ -166,20 +166,64 @@
   }
 
   const isStatic = document.body && document.body.dataset && document.body.dataset.staticMode === "true";
-  if (isStatic) {
-    window.setInterval(function () {
-      fetch("./data/dashboard.json", { cache: "no-store" })
-        .then(function (r) { return r.ok ? r.json() : null; })
-        .then(function (d) {
-          if (d && d.generated_at && d.generated_at !== currentGeneratedIso) {
-            applyLiveSnapshot(d);
-            if (syncEl) syncEl.textContent = "New run available — click Check for update";
-          } else if (syncEl) {
-            syncEl.textContent = "Checked " + new Date().toISOString().slice(11, 19) + " UTC";
+  const initialGeneratedIso = currentGeneratedIso;
+  const initialRunId = (document.body && document.body.dataset) ? (document.body.dataset.runId || "") : "";
+  const refreshBtn = document.getElementById("refresh-now");
+  const rebuildLink = document.getElementById("rebuild-workflow-link");
+  let awaitingRebuild = false;
+
+  function cacheBustReload(versionTag) {
+    try {
+      const url = new URL(window.location.href);
+      url.searchParams.set("v", versionTag || String(Date.now()));
+      window.location.replace(url.toString());
+    } catch (_) {
+      window.location.reload();
+    }
+  }
+
+  function checkStaticUpdate() {
+    return fetch("./data/dashboard.json?t=" + Date.now(), { cache: "no-store" })
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (d) {
+        if (!d) return;
+        const hasNewGen = !!(d.generated_at && d.generated_at !== initialGeneratedIso);
+        const hasNewRun = !!(d.run_id && initialRunId && d.run_id !== initialRunId);
+        if (hasNewGen || hasNewRun) {
+          if (awaitingRebuild) {
+            cacheBustReload(d.generated_at || d.run_id || String(Date.now()));
+            return;
           }
-        })
-        .catch(function () {});
-    }, 60000);
+          applyLiveSnapshot(d);
+          if (refreshBtn) {
+            refreshBtn.classList.add("update-available");
+            refreshBtn.dataset.nextVersion = d.generated_at || d.run_id || "";
+            refreshBtn.textContent = "Load New Snapshot";
+          }
+          if (syncEl) syncEl.textContent = "New run published — click Load New Snapshot";
+        } else if (syncEl && !awaitingRebuild) {
+          syncEl.textContent = "Checked " + new Date().toISOString().slice(11, 19) + " UTC";
+        }
+      })
+      .catch(function () {});
+  }
+
+  if (isStatic) {
+    if (rebuildLink) {
+      rebuildLink.addEventListener("click", function () {
+        awaitingRebuild = true;
+        if (syncEl) {
+          syncEl.textContent = "Waiting for GitHub Pages rebuild — will auto-reload when published...";
+        }
+        window.setTimeout(checkStaticUpdate, 20000);
+      });
+    }
+    document.addEventListener("visibilitychange", function () {
+      if (document.visibilityState === "visible" && awaitingRebuild) {
+        checkStaticUpdate();
+      }
+    });
+    window.setInterval(checkStaticUpdate, 60000);
   } else {
     window.addEventListener("smc-snapshot-published", function () {
       fetch("/api/v1/snapshots/latest", { cache: "no-store" })

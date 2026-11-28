@@ -270,3 +270,28 @@ class TestReportConsistency(unittest.TestCase):
         for k in all_13_keys:
             self.assertIn(f'data-interactive-chart="{k}"', htm)
         self.assertIn('<span class="plate-num">PLATE 4</span> <strong class="plate-title">', htm)
+
+    def test_static_mode_force_refresh_and_rebuild_link(self) -> None:
+        now = datetime(2026, 5, 10, 12, 0, tzinfo=timezone.utc)
+        cfg = AppConfig()
+        meas = build_measurements(xray=[], protons=[], solar_wind=[], kp=[], dst=[], risk_cfg=cfg.risk, reference_time=now)
+        qual = assess_data_quality(meas, cfg.risk.required_components)
+        risk, outlook = RiskEngine(cfg.risk).assess(meas)
+        snap = build_report_snapshot(
+            run_id="run-static-ctrl",
+            config=cfg,
+            measurements=meas,
+            quality=qual,
+            risk=risk,
+            outlook=outlook,
+        )
+        static_html = render_html_dashboard(snap, asset_prefix="./", static_mode=True)
+        self.assertIn('id="refresh-now"', static_html)
+        self.assertIn('id="rebuild-workflow-link"', static_html)
+        self.assertIn("publish-online-space-weather.yml", static_html)
+        self.assertIn('rel="noopener noreferrer"', static_html)
+        self.assertIn('data-run-id="run-static-ctrl"', static_html)
+
+        live_html = render_html_dashboard(snap, asset_prefix="/", static_mode=False)
+        self.assertIn('id="refresh-now"', live_html)
+        self.assertNotIn('id="rebuild-workflow-link"', live_html)
