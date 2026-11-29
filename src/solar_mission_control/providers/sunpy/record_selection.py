@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+import importlib.util
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence
 
@@ -13,11 +14,10 @@ except (ImportError, AttributeError, OSError):
     sunpy_map = None
     HAS_SUNPY_MAP = False
 
+sunpy_ts = None
 try:
-    import sunpy.timeseries as sunpy_ts  # type: ignore[import-not-found]
-    HAS_SUNPY_TIMESERIES = True
-except (ImportError, AttributeError, OSError):
-    sunpy_ts = None
+    HAS_SUNPY_TIMESERIES = importlib.util.find_spec("sunpy.timeseries") is not None
+except (ImportError, AttributeError, ValueError):
     HAS_SUNPY_TIMESERIES = False
 
 MAX_SUNPY_CONTEXT_PRODUCTS = 12
@@ -73,10 +73,15 @@ def load_local_sunpy_context(products: Sequence[Dict[str, Any]]) -> List[SunPyCo
                     raise RuntimeError("sunpy.map unavailable")
                 obj = sunpy_map.Map(str(path))
             else:
-                if not HAS_SUNPY_TIMESERIES:
-                    raise RuntimeError("sunpy.timeseries unavailable")
+                if sunpy_ts is None:
+                    try:
+                        import sunpy.timeseries as _sunpy_ts  # type: ignore[import-not-found]
+                    except (ImportError, AttributeError, OSError) as imp_exc:
+                        raise RuntimeError("sunpy.timeseries unavailable") from imp_exc
+                else:
+                    _sunpy_ts = sunpy_ts
                 src = entry.get("source")
-                obj = sunpy_ts.TimeSeries(str(path), source=src) if src else sunpy_ts.TimeSeries(str(path))
+                obj = _sunpy_ts.TimeSeries(str(path), source=src) if src else _sunpy_ts.TimeSeries(str(path))
             detected = type(obj).__name__
             if expected_class and detected != expected_class:
                 raise ValueError(f"Expected {expected_class}; detected {detected}")
