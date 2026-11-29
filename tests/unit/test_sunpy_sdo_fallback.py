@@ -113,3 +113,25 @@ class TestSunpySdoFallback(unittest.TestCase):
         self.assertEqual(sdo_193["method"], "sdo_direct_fallback")
         self.assertEqual(sdo_193["source"], "NASA SDO Direct (SunPy Fallback)")
         self.assertIn("blank", str(sdo_193.get("fallback_reason") or "").lower())
+
+    def test_configure_logging_disables_propagation_to_prevent_duplicates(self) -> None:
+        import logging
+        from solar_mission_control.core.logging_config import configure_logging
+
+        root_logger = logging.getLogger()
+        captured: list[logging.LogRecord] = []
+
+        class _CaptureHandler(logging.Handler):
+            def emit(self, record: logging.LogRecord) -> None:
+                captured.append(record)
+
+        handler = _CaptureHandler()
+        root_logger.addHandler(handler)
+        try:
+            smc_logger = configure_logging("INFO")
+            self.assertFalse(smc_logger.propagate)
+            child = logging.getLogger("solar_mission_control.providers.sunpy.imagery")
+            child.info("test-no-duplicate")
+            self.assertEqual(captured, [])
+        finally:
+            root_logger.removeHandler(handler)

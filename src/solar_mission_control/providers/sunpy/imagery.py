@@ -428,6 +428,7 @@ def _try_sunpy_fido_plate(
     jsoc_email: str = "",
 ) -> Tuple[Optional[str], Optional[str], Optional[str]]:
     """Query VSO/JSOC via SunPy Fido, render latest FITS, and return (obs_iso, source_label, error)."""
+    import warnings
     from astropy.time import Time
     import astropy.units as u
     from sunpy.net import Fido, attrs as a
@@ -441,19 +442,7 @@ def _try_sunpy_fido_plate(
         wl = int(entry["wavelength"]) * u.angstrom
         for desc, attrs in (
             ("VSO 3h sampled", (a.Time(end - 3 * u.hour, end), a.Instrument("AIA"), a.Wavelength(wl), a.Sample(45 * u.minute))),
-            ("VSO 3h unsampled", (a.Time(end - 3 * u.hour, end), a.Instrument("AIA"), a.Wavelength(wl))),
-        ):
-            res = Fido.search(*attrs)
-            if _fido_file_count(res):
-                selected = _latest_fido_slice(res)
-                if selected is not None:
-                    source_label = f"SunPy Fido / {desc}"
-                    break
-    elif kind in ("hmi_mag", "hmi_cont"):
-        physobs = a.Physobs.los_magnetic_field if kind == "hmi_mag" else a.Physobs.intensity
-        for desc, attrs in (
-            ("VSO 24h sampled", (a.Time(end - 24 * u.hour, end), a.Instrument.hmi, physobs, a.Sample(45 * u.minute))),
-            ("VSO 24h unsampled", (a.Time(end - 24 * u.hour, end), a.Instrument.hmi, physobs)),
+            ("VSO 12h sampled", (a.Time(end - 12 * u.hour, end), a.Instrument("AIA"), a.Wavelength(wl), a.Sample(60 * u.minute))),
         ):
             try:
                 res = Fido.search(*attrs)
@@ -464,22 +453,27 @@ def _try_sunpy_fido_plate(
                         break
             except Exception:
                 continue
-        if selected is None and jsoc_email:
-            series = "hmi.M_45s" if kind == "hmi_mag" else "hmi.Ic_45s"
-            res = Fido.search(
-                a.Time(end - 24 * u.hour, end),
-                a.jsoc.Series(series),
-                a.jsoc.Notify(jsoc_email),
-            )
-            if _fido_file_count(res):
-                selected = _latest_fido_slice(res)
-                source_label = f"SunPy Fido / JSOC ({series})"
-    elif kind in ("lasco_c2", "lasco_c3"):
-        det = "C2" if kind == "lasco_c2" else "C3"
-        for hours in (24, 72):
+    elif kind in ("hmi_mag", "hmi_cont"):
+        physobs = a.Physobs.los_magnetic_field if kind == "hmi_mag" else a.Physobs.intensity
+        if jsoc_email:
+            nrt_series = "hmi.M_45s_nrt" if kind == "hmi_mag" else "hmi.Ic_45s_nrt"
+            try:
+                res = Fido.search(
+                    a.Time(end - 6 * u.hour, end),
+                    a.jsoc.Series(nrt_series),
+                    a.jsoc.Notify(jsoc_email),
+                    a.Sample(45 * u.minute),
+                )
+                if _fido_file_count(res):
+                    selected = _latest_fido_slice(res)
+                    if selected is not None:
+                        source_label = f"SunPy Fido / JSOC ({nrt_series})"
+            except Exception:
+                selected = None
+        if selected is None:
             for desc, attrs in (
-                (f"VSO {hours}h sampled", (a.Time(end - hours * u.hour, end), a.Instrument("LASCO"), a.Detector(det), a.Sample(60 * u.minute))),
-                (f"VSO {hours}h unsampled", (a.Time(end - hours * u.hour, end), a.Instrument("LASCO"), a.Detector(det))),
+                ("VSO 24h sampled", (a.Time(end - 24 * u.hour, end), a.Instrument.hmi, physobs, a.Sample(45 * u.minute))),
+                ("VSO 72h sampled", (a.Time(end - 72 * u.hour, end), a.Instrument.hmi, physobs, a.Sample(120 * u.minute))),
             ):
                 try:
                     res = Fido.search(*attrs)
@@ -490,14 +484,49 @@ def _try_sunpy_fido_plate(
                             break
                 except Exception:
                     continue
-            if selected is not None:
-                break
+        if selected is None and jsoc_email:
+            series = "hmi.M_45s" if kind == "hmi_mag" else "hmi.Ic_45s"
+            try:
+                res = Fido.search(
+                    a.Time(end - 120 * u.hour, end),
+                    a.jsoc.Series(series),
+                    a.jsoc.Notify(jsoc_email),
+                    a.Sample(180 * u.minute),
+                )
+                if _fido_file_count(res):
+                    selected = _latest_fido_slice(res)
+                    if selected is not None:
+                        source_label = f"SunPy Fido / JSOC ({series})"
+            except Exception:
+                selected = None
+    elif kind in ("lasco_c2", "lasco_c3"):
+        det = "C2" if kind == "lasco_c2" else "C3"
+        for desc, hours, sample_min in (
+            ("VSO 24h sampled", 24, 60),
+            ("VSO 96h sampled", 96, 180),
+        ):
+            try:
+                res = Fido.search(
+                    a.Time(end - hours * u.hour, end),
+                    a.Instrument("LASCO"),
+                    a.Detector(det),
+                    a.Sample(sample_min * u.minute),
+                )
+                if _fido_file_count(res):
+                    selected = _latest_fido_slice(res)
+                    if selected is not None:
+                        source_label = f"SunPy Fido / {desc}"
+                        break
+            except Exception:
+                continue
 
     if selected is None:
         return None, None, "No matching VSO/JSOC FITS records in search window"
 
     fits_cache_dir.mkdir(parents=True, exist_ok=True)
-    fetched = Fido.fetch(selected, path=str(fits_cache_dir / "{file}"), progress=False)
+    with warnings.catch_warnings():
+        warnings.filterwarnings("ignore", message=".*not the main thread.*", module="parfive.*")
+        fetched = Fido.fetch(selected, path=str(fits_cache_dir / "{file}"), progress=False)
     if not fetched:
         return None, None, "Fido.fetch returned no local FITS file"
     fits_path = Path(str(fetched[0]))

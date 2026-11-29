@@ -69,6 +69,7 @@ def configure_logging(level: str = "INFO", structured: bool = False) -> logging.
     logger = logging.getLogger("solar_mission_control")
     numeric = getattr(logging, str(level).upper(), logging.INFO)
     logger.setLevel(numeric)
+    logger.propagate = False
     if not logger.handlers:
         handler = logging.StreamHandler()
         handler.addFilter(RedactingFilter())
