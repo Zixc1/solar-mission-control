@@ -234,6 +234,7 @@ def acquire_sharp_patch_plate(
             "key": "sdo_hmi_sharp",
             "title": f"SDO/HMI SHARP Vector Patch (HARP {chosen['harpnum']})",
             "filename": "sdo_hmi_sharp.png",
+            "staged_path": str(dest_png),
             "relative_path": "images/sdo_hmi_sharp.png",
             "category": "sdo",
             "section": "imagery",

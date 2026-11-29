@@ -190,6 +190,7 @@ def acquire_aia_ar_cutout_plate(
             "key": "sdo_aia_ar_cutout",
             "title": f"SDO/AIA {wavelength} A Active-Region Cutout ({target_str})",
             "filename": "sdo_aia_ar_cutout.png",
+            "staged_path": str(dest_png),
             "relative_path": "images/sdo_aia_ar_cutout.png",
             "category": "sdo",
             "section": "imagery",
