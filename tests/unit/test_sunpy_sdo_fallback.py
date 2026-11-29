@@ -137,10 +137,8 @@ class TestSunpySdoFallback(unittest.TestCase):
             root_logger.removeHandler(handler)
 
     def test_jsoc_single_latest_avoids_slicing_and_narrows_by_t_rec(self) -> None:
-        from datetime import datetime, timezone
+        from datetime import datetime, timedelta, timezone
         from types import SimpleNamespace
-        from astropy.time import Time
-        import astropy.units as u
         import solar_mission_control.providers.sunpy.imagery as imagery_mod
 
         class _FakeBlock:
@@ -179,6 +177,12 @@ class TestSunpySdoFallback(unittest.TestCase):
                 calls.append(args)
                 return discovery_res if len(calls) == 1 else narrow_res
 
+        fake_u = SimpleNamespace(
+            hour=timedelta(hours=1),
+            minute=timedelta(minutes=1),
+            second=timedelta(seconds=1),
+        )
+        fake_time = lambda dt: dt
         fake_a = SimpleNamespace(
             Time=lambda s, e: ("Time", s, e),
             Sample=lambda val: ("Sample", val),
@@ -191,15 +195,23 @@ class TestSunpySdoFallback(unittest.TestCase):
         selected = imagery_mod._search_jsoc_single_latest(
             _FakeFido,
             fake_a,
-            u,
-            Time,
+            fake_u,
+            fake_time,
             series="hmi.M_45s_nrt",
             segment="magnetogram",
             hours=6,
             sample_min=45,
-            end=Time("2026-11-29T14:00:00", scale="utc"),
+            end=datetime(2026, 11, 29, 14, 0, 0, tzinfo=timezone.utc),
             jsoc_email="ops@example.org",
         )
         self.assertIs(selected, narrow_res)
         self.assertEqual(len(calls), 2)
+        self.assertEqual(
+            calls[1][0],
+            (
+                "Time",
+                datetime(2026, 11, 29, 13, 44, 30, tzinfo=timezone.utc),
+                datetime(2026, 11, 29, 13, 45, 30, tzinfo=timezone.utc),
+            ),
+        )
         self.assertEqual(calls[1][2], ("Segment", "magnetogram"))
