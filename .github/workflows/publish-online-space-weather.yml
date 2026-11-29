@@ -184,7 +184,7 @@ jobs:
           name: solar-mission-control-container-check
           path: container-check.json
           if-no-files-found: ignore
-          retention-days: 14
+          retention-days: 10
 
   deploy:
     name: Publish website

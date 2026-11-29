@@ -1,8 +1,8 @@
 {
-  "archive_sha256": "4aac4f5ae371ba3e0f60238b492f83860c217c11b500ac66ee519c73afda6e68",
-  "built_at": "2026-11-29T13:56:40.919997+00:00",
+  "archive_sha256": "d19ec53e77fc4b1c9dd20f18dfd5ce095868e4260b9f25c1c09cbc90c3d01279",
+  "built_at": "2026-11-29T13:59:30.671356+00:00",
   "bundle_file": "dist/solar_mission_control.py",
-  "bundle_sha256": "b8d750e898930928178f936d8e48a4fecee57274d770ca5e13f2f4e355a6c53f",
+  "bundle_sha256": "a3fe116bbdd07c700fae3a782e86b098357d2cd471a52c00a03a510d56375bd9",
   "source_file_count": 306,
   "source_files": {
     "migrations/0001_baseline.sql": "f438006630a0e908c2f523690b1ccbd887b3ee5c76866e8f618418e2c7a10a05",
@@ -291,7 +291,7 @@
     "solar_mission_control/verification/skill_monitor.py": "46d189c6a55a99b4e5daa4cfcc33021daab0bc989d62f7effa5d38be779c0f61",
     "solar_mission_control/version.py": "82688515c33ff321a9b4defeea7749c85441c4561a50ba8235a6538fcd2f2952",
     "solar_mission_control/visualization/__init__.py": "0f8333ade265d97a98f2c90d46c24697b8a072a09dd924962ac8cdb877958b01",
-    "solar_mission_control/visualization/figure_writer.py": "1739b9bd18fe6befd15cdbc301344d8ec48f9c8a3afb5aa684c96b0d1df35bc9",
+    "solar_mission_control/visualization/figure_writer.py": "15471cc7c84fec36868e4141530c3bea689f6856c9f29d749aa22c1a893f89c2",
     "solar_mission_control/visualization/image_processing.py": "6fce3695fa36142c0bf8d2114b220a144f6b39c7eee656feba4f19ba8a5bedcb",
     "solar_mission_control/visualization/imagery_gallery.py": "adf9ccb173db37748eb080a3b158568770cff8082d65494c4252ffa4f83d1d20",
     "solar_mission_control/visualization/interactive_series.py": "2018ce7847c0e6254713a9ed14f007f63cfbd3747c3817a47f88c6d9b8eaab56",
