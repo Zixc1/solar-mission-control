@@ -236,7 +236,7 @@ class AcquisitionCycle:
                             jsoc_email=jsoc_email,
                             active_regions=active_regions,
                         )
-                        sharp_plate, sharp_meta = fut.result(timeout=30)
+                        sharp_plate, sharp_meta = fut.result(timeout=75)
                     ctx["hmi_sharp"] = sharp_meta
                     if sharp_plate is not None:
                         plates.append(sharp_plate)
@@ -252,7 +252,7 @@ class AcquisitionCycle:
                             jsoc_email=jsoc_email,
                             active_regions=active_regions,
                         )
-                        cutout_plate, cutout_meta = fut.result(timeout=30)
+                        cutout_plate, cutout_meta = fut.result(timeout=75)
                     ctx["aia_cutout"] = cutout_meta
                     if cutout_plate is not None:
                         plates.append(cutout_plate)

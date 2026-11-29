@@ -782,7 +782,7 @@ def acquire_solar_imagery(
     enable_stereo: bool = True,
     jsoc_email: str = "",
     timeout_seconds: int = 20,
-    fido_timeout_seconds: int = 35,
+    fido_timeout_seconds: int = 65,
 ) -> Tuple[List[Dict[str, Any]], Dict[str, Any]]:
     """Acquire context-only solar disc, coronagraph, aurora & synoptic imagery plates.
 
