@@ -1,8 +1,8 @@
 {
-  "archive_sha256": "8b9fa9a664ed23c6324357196d7ecfd071780a18b9b270be47c9051155abc24f",
-  "built_at": "2026-11-29T14:04:12.313076+00:00",
+  "archive_sha256": "48c9077d7dcd09f4e79570537ea0e173b023e528b9383e134b1359f205a7459b",
+  "built_at": "2026-11-29T14:06:58.185988+00:00",
   "bundle_file": "dist/solar_mission_control.py",
-  "bundle_sha256": "6f2d56d64778a4def75010587d80ee54fdab90f7b2e88b7f318377f53ff2310f",
+  "bundle_sha256": "b659eb695fbd1cd010d2e166dea8c09fde282577f7ce81ec1357c90460bc0436",
   "source_file_count": 306,
   "source_files": {
     "migrations/0001_baseline.sql": "f438006630a0e908c2f523690b1ccbd887b3ee5c76866e8f618418e2c7a10a05",
@@ -196,7 +196,7 @@
     "solar_mission_control/providers/sunpy/aia.py": "3859fa4f95fd198d9a6d26cb61f5be37070b751436706c9bec0bea702e4fbe63",
     "solar_mission_control/providers/sunpy/hek.py": "80e191098d45ce090ec8afaf6e4e499f7811889b9a81379fbd707f39bf234499",
     "solar_mission_control/providers/sunpy/hmi.py": "a2389230f7c51f519cfaf552b30362544988072935e556fbe22a14e79d35645b",
-    "solar_mission_control/providers/sunpy/imagery.py": "8fe127c81dd3658d8585e7c5f851e1e749e6d61601132869958dd6ee50c4911b",
+    "solar_mission_control/providers/sunpy/imagery.py": "4b00b66f7cc3465b73d6d29751ce14a04b5e504f8626131129ac77fc60f91df0",
     "solar_mission_control/providers/sunpy/lasco.py": "364e64224f9fc1b288a4278fea46b876130e5830332e46d4ee9d328cd368298a",
     "solar_mission_control/providers/sunpy/record_selection.py": "41d976b1cc563980aa508fd89e11ed3114b1d17ad1a367e82066e494335ad33e",
     "solar_mission_control/publication/__init__.py": "8711d3de2e5b9d0326b2e7b142321eb14deae8bdbb481c42cbfbb63b2056b1ac",

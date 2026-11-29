@@ -271,30 +271,72 @@ def _fido_file_count(result: Any) -> int:
         return 0
 
 
+_FIDO_TIME_NAMES = ("t_rec", "end time", "start time", "time", "date", "date-obs", "end_time", "start_time", "date_obs")
+
+
+def _parse_fido_time(val: Any) -> Optional[datetime]:
+    """Parse Fido/VSO/JSOC timestamp values into a timezone-aware UTC datetime."""
+    if val is None:
+        return None
+    if isinstance(val, datetime):
+        return val.replace(tzinfo=timezone.utc) if val.tzinfo is None else val.astimezone(timezone.utc)
+    cand = getattr(val, "datetime", None)
+    if isinstance(cand, datetime):
+        return cand.replace(tzinfo=timezone.utc) if cand.tzinfo is None else cand.astimezone(timezone.utc)
+    text = str(val).strip()
+    if text:
+        # Normalize JSOC T_REC strings like "2026.11.29_13:45:00_TAI"
+        norm = text
+        for suffix in ("_TAI", "_UTC"):
+            if norm.endswith(suffix):
+                norm = norm[: -len(suffix)]
+                break
+        if len(norm) >= 19 and norm[4] == "." and norm[7] == "." and norm[10] == "_":
+            norm = norm[:4] + "-" + norm[5:7] + "-" + norm[8:10] + "T" + norm[11:]
+        parsed = parse_utc_timestamp(norm)
+        if parsed is not None:
+            return parsed
+    try:
+        from astropy.time import Time
+
+        dt = Time(val).to_datetime(timezone=timezone.utc)
+        return dt.replace(tzinfo=timezone.utc) if dt.tzinfo is None else dt.astimezone(timezone.utc)
+    except Exception:
+        return None
+
+
+def _latest_fido_timestamp(result: Any) -> Optional[datetime]:
+    """Return the newest parsed UTC timestamp across all Fido result blocks without slicing."""
+    best_stamp: Optional[datetime] = None
+    for block in result or ():
+        try:
+            length = len(block)
+        except TypeError:
+            continue
+        if not length:
+            continue
+        colnames = list(getattr(block, "colnames", []) or [])
+        col_map = {str(c).lower(): c for c in colnames}
+        cols = [col_map[t] for t in _FIDO_TIME_NAMES if t in col_map]
+        for idx in range(length):
+            row_dt = None
+            for col in cols:
+                try:
+                    row_dt = _parse_fido_time(block[idx][col])
+                except Exception:
+                    row_dt = None
+                if row_dt is not None:
+                    break
+            if row_dt is not None and (best_stamp is None or row_dt > best_stamp):
+                best_stamp = row_dt
+    return best_stamp
+
+
 def _latest_fido_slice(result: Any) -> Any:
     """Return a one-row Fido block containing the newest timed record across all blocks."""
-    time_names = ("end time", "start time", "time", "date", "date-obs", "end_time", "start_time", "date_obs")
     best_slice = None
     best_stamp: Optional[datetime] = None
     fallback = None
-
-    def _ts(val: Any) -> Optional[datetime]:
-        if val is None:
-            return None
-        if isinstance(val, datetime):
-            return val.replace(tzinfo=timezone.utc) if val.tzinfo is None else val.astimezone(timezone.utc)
-        cand = getattr(val, "datetime", None)
-        if isinstance(cand, datetime):
-            return cand.replace(tzinfo=timezone.utc) if cand.tzinfo is None else cand.astimezone(timezone.utc)
-        parsed = parse_utc_timestamp(val)
-        if parsed is not None:
-            return parsed
-        try:
-            from astropy.time import Time
-            dt = Time(val).to_datetime(timezone=timezone.utc)
-            return dt.replace(tzinfo=timezone.utc) if dt.tzinfo is None else dt.astimezone(timezone.utc)
-        except Exception:
-            return None
 
     for block in result or ():
         try:
@@ -309,12 +351,12 @@ def _latest_fido_slice(result: Any) -> Any:
             pass
         colnames = list(getattr(block, "colnames", []) or [])
         col_map = {str(c).lower(): c for c in colnames}
-        cols = [col_map[t] for t in time_names if t in col_map]
+        cols = [col_map[t] for t in _FIDO_TIME_NAMES if t in col_map]
         for idx in range(length):
             row_dt = None
             for col in cols:
                 try:
-                    row_dt = _ts(block[idx][col])
+                    row_dt = _parse_fido_time(block[idx][col])
                 except Exception:
                     row_dt = None
                 if row_dt is not None:
@@ -326,6 +368,48 @@ def _latest_fido_slice(result: Any) -> Any:
                 except Exception:
                     pass
     return best_slice if best_slice is not None else fallback
+
+
+def _search_jsoc_single_latest(
+    Fido: Any,
+    a: Any,
+    u: Any,
+    Time: Any,
+    *,
+    series: str,
+    segment: str,
+    hours: int,
+    sample_min: int,
+    end: Any,
+    jsoc_email: str,
+) -> Any:
+    """Query JSOC and re-query a tight 60s window around the latest record so results are never sliced."""
+    res = Fido.search(
+        a.Time(end - hours * u.hour, end),
+        a.jsoc.Series(series),
+        a.jsoc.Segment(segment),
+        a.jsoc.Notify(jsoc_email),
+        a.Sample(sample_min * u.minute),
+    )
+    count = _fido_file_count(res)
+    if count == 0:
+        return None
+    if count == 1:
+        return res
+    latest_dt = _latest_fido_timestamp(res)
+    if latest_dt is None:
+        return None
+    t_lat = Time(latest_dt)
+    narrow = Fido.search(
+        a.Time(t_lat - 30 * u.second, t_lat + 30 * u.second),
+        a.jsoc.Series(series),
+        a.jsoc.Segment(segment),
+        a.jsoc.Notify(jsoc_email),
+    )
+    narrow_count = _fido_file_count(narrow)
+    if 1 <= narrow_count <= 2:
+        return narrow
+    return None
 
 
 def _render_fits_with_sunpy(
@@ -455,19 +539,24 @@ def _try_sunpy_fido_plate(
                 continue
     elif kind in ("hmi_mag", "hmi_cont"):
         physobs = a.Physobs.los_magnetic_field if kind == "hmi_mag" else a.Physobs.intensity
+        segment = "magnetogram" if kind == "hmi_mag" else "continuum"
         if jsoc_email:
             nrt_series = "hmi.M_45s_nrt" if kind == "hmi_mag" else "hmi.Ic_45s_nrt"
             try:
-                res = Fido.search(
-                    a.Time(end - 6 * u.hour, end),
-                    a.jsoc.Series(nrt_series),
-                    a.jsoc.Notify(jsoc_email),
-                    a.Sample(45 * u.minute),
+                selected = _search_jsoc_single_latest(
+                    Fido,
+                    a,
+                    u,
+                    Time,
+                    series=nrt_series,
+                    segment=segment,
+                    hours=6,
+                    sample_min=45,
+                    end=end,
+                    jsoc_email=jsoc_email,
                 )
-                if _fido_file_count(res):
-                    selected = _latest_fido_slice(res)
-                    if selected is not None:
-                        source_label = f"SunPy Fido / JSOC ({nrt_series})"
+                if selected is not None:
+                    source_label = f"SunPy Fido / JSOC ({nrt_series})"
             except Exception:
                 selected = None
         if selected is None:
@@ -487,16 +576,20 @@ def _try_sunpy_fido_plate(
         if selected is None and jsoc_email:
             series = "hmi.M_45s" if kind == "hmi_mag" else "hmi.Ic_45s"
             try:
-                res = Fido.search(
-                    a.Time(end - 120 * u.hour, end),
-                    a.jsoc.Series(series),
-                    a.jsoc.Notify(jsoc_email),
-                    a.Sample(180 * u.minute),
+                selected = _search_jsoc_single_latest(
+                    Fido,
+                    a,
+                    u,
+                    Time,
+                    series=series,
+                    segment=segment,
+                    hours=120,
+                    sample_min=180,
+                    end=end,
+                    jsoc_email=jsoc_email,
                 )
-                if _fido_file_count(res):
-                    selected = _latest_fido_slice(res)
-                    if selected is not None:
-                        source_label = f"SunPy Fido / JSOC ({series})"
+                if selected is not None:
+                    source_label = f"SunPy Fido / JSOC ({series})"
             except Exception:
                 selected = None
     elif kind in ("lasco_c2", "lasco_c3"):

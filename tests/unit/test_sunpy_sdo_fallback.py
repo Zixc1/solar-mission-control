@@ -135,3 +135,71 @@ class TestSunpySdoFallback(unittest.TestCase):
             self.assertEqual(captured, [])
         finally:
             root_logger.removeHandler(handler)
+
+    def test_jsoc_single_latest_avoids_slicing_and_narrows_by_t_rec(self) -> None:
+        from datetime import datetime, timezone
+        from types import SimpleNamespace
+        from astropy.time import Time
+        import astropy.units as u
+        import solar_mission_control.providers.sunpy.imagery as imagery_mod
+
+        class _FakeBlock:
+            colnames = ["T_REC"]
+
+            def __init__(self, rows: list[dict[str, str]]) -> None:
+                self._rows = rows
+
+            def __len__(self) -> int:
+                return len(self._rows)
+
+            def __getitem__(self, idx):  # type: ignore[no-untyped-def]
+                if isinstance(idx, slice):
+                    raise AssertionError("JSOC result must never be sliced")
+                return self._rows[idx]
+
+        class _FakeResult(list):
+            def __init__(self, blocks, file_num: int) -> None:  # type: ignore[no-untyped-def]
+                super().__init__(blocks)
+                self.file_num = file_num
+
+        discovery_res = _FakeResult(
+            [_FakeBlock([{"T_REC": "2026.11.29_13:00:00_TAI"}, {"T_REC": "2026.11.29_13:45:00_TAI"}])],
+            file_num=2,
+        )
+        narrow_res = _FakeResult([_FakeBlock([{"T_REC": "2026.11.29_13:45:00_TAI"}])], file_num=1)
+
+        latest_dt = imagery_mod._latest_fido_timestamp(discovery_res)
+        self.assertEqual(latest_dt, datetime(2026, 11, 29, 13, 45, 0, tzinfo=timezone.utc))
+
+        calls: list[tuple] = []
+
+        class _FakeFido:
+            @staticmethod
+            def search(*args):  # type: ignore[no-untyped-def]
+                calls.append(args)
+                return discovery_res if len(calls) == 1 else narrow_res
+
+        fake_a = SimpleNamespace(
+            Time=lambda s, e: ("Time", s, e),
+            Sample=lambda val: ("Sample", val),
+            jsoc=SimpleNamespace(
+                Series=lambda s: ("Series", s),
+                Segment=lambda seg: ("Segment", seg),
+                Notify=lambda em: ("Notify", em),
+            ),
+        )
+        selected = imagery_mod._search_jsoc_single_latest(
+            _FakeFido,
+            fake_a,
+            u,
+            Time,
+            series="hmi.M_45s_nrt",
+            segment="magnetogram",
+            hours=6,
+            sample_min=45,
+            end=Time("2026-11-29T14:00:00", scale="utc"),
+            jsoc_email="ops@example.org",
+        )
+        self.assertIs(selected, narrow_res)
+        self.assertEqual(len(calls), 2)
+        self.assertEqual(calls[1][2], ("Segment", "magnetogram"))
