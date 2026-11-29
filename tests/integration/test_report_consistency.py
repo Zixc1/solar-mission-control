@@ -285,12 +285,20 @@ class TestReportConsistency(unittest.TestCase):
             risk=risk,
             outlook=outlook,
         )
-        static_html = render_html_dashboard(snap, asset_prefix="./", static_mode=True)
+        static_html = render_html_dashboard(
+            snap,
+            asset_prefix="./",
+            static_mode=True,
+            report_download_endpoint="https://formspree.io/f/test",
+        )
         self.assertIn('id="refresh-now"', static_html)
         self.assertIn('id="rebuild-workflow-link"', static_html)
         self.assertIn("publish-online-space-weather.yml", static_html)
         self.assertIn('rel="noopener noreferrer"', static_html)
         self.assertIn('data-run-id="run-static-ctrl"', static_html)
+        self.assertIn('id="download-form"', static_html)
+        self.assertIn('data-report-file="solar_mission_control_report.pdf"', static_html)
+        self.assertNotIn("Direct PDF Download", static_html)
 
         live_html = render_html_dashboard(snap, asset_prefix="/", static_mode=False)
         self.assertIn('id="refresh-now"', live_html)

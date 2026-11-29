@@ -1137,7 +1137,6 @@ def render_html_dashboard(
             f'    <div id="download-status" class="download-status" role="status" aria-live="polite"></div>\n'
             f'  </form>\n'
             f'  <div class="action-links">\n'
-            f'    <a class="action-link" href="{file_esc}" download>Direct PDF Download ({file_esc})</a>\n'
             f'    <a class="action-link" href="report_snapshot.json">Snapshot JSON</a>\n'
             f'    <a class="action-link" href="interactive_timeline.html">Interactive Risk Timeline</a>\n'
             f'    <a class="action-link" href="report.txt">Full Text Report</a>\n'

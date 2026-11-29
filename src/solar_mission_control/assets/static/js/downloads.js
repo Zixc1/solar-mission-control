@@ -116,7 +116,7 @@ window.SMCDownloads = {
       const endpoint = form.dataset.downloadEndpoint || form.getAttribute("action") || "";
       const reportFile = form.dataset.reportFile || "solar_mission_control_report.pdf";
       if (!endpoint) {
-        if (statusEl) statusEl.textContent = "Registration endpoint is not configured; use Direct PDF Download below.";
+        if (statusEl) statusEl.textContent = "Registration endpoint is not configured; PDF download is currently unavailable.";
         return;
       }
 
@@ -154,7 +154,7 @@ window.SMCDownloads = {
         form.reset();
       } catch (err) {
         if (statusEl) {
-          statusEl.textContent = "Form registration failed (" + (err && err.message ? err.message : "network error") + "). Use Direct PDF Download below.";
+          statusEl.textContent = "Form registration failed (" + (err && err.message ? err.message : "network error") + "). Please verify your email and try again.";
         }
       } finally {
         if (submitBtn) submitBtn.disabled = false;
