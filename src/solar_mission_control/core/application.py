@@ -140,7 +140,9 @@ class SolarMissionControlApp:
         rid = run_id or f"run-{utcnow().strftime('%Y%m%dT%H%M%SZ')}-{uuid.uuid4().hex[:8]}"
         acquired = self.acquisition_cycle.run_core()
         if include_science_context:
-            ctx, plates = self.acquisition_cycle.run_science_context()
+            ctx, plates = self.acquisition_cycle.run_science_context(
+                active_regions=acquired.active_regions,
+            )
             acquired.science_context = ctx
             acquired.imagery_plates = plates
             acquired.unavailable_plates = list(ctx.get("unavailable_plates") or [])

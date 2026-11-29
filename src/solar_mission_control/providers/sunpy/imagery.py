@@ -159,6 +159,26 @@ _IMAGERY_CATALOG: Tuple[Dict[str, Any], ...] = (
         "sunpy_kind": "quicklook",
         "quicklook_urls": ["https://services.swpc.noaa.gov/images/synoptic-map.jpg"],
     },
+    {
+        "key": "solo_eui_fsi174",
+        "title": "Solar Orbiter / EUI FSI 174 A",
+        "caption": "Off-Sun-Earth-line Fe IX/X (~1 MK) full-sun EUV corona via SOAR/VSO (context-only, downlink latency).",
+        "category": "solo",
+        "sunpy_kind": "solo_eui",
+        "wavelength_nm": 17.4,
+        "soar_product": "EUI-FSI174-IMAGE",
+        "quicklook_urls": [],
+    },
+    {
+        "key": "solo_eui_fsi304",
+        "title": "Solar Orbiter / EUI FSI 304 A",
+        "caption": "Off-Sun-Earth-line He II (~0.05 MK) chromosphere via SOAR/VSO (context-only, downlink latency).",
+        "category": "solo",
+        "sunpy_kind": "solo_eui",
+        "wavelength_nm": 30.4,
+        "soar_product": "EUI-FSI304-IMAGE",
+        "quicklook_urls": [],
+    },
 )
 
 
@@ -370,6 +390,74 @@ def _latest_fido_slice(result: Any) -> Any:
     return best_slice if best_slice is not None else fallback
 
 
+def _extract_jsoc_metadata(result: Any) -> Dict[str, Any]:
+    """Extract clean JSON-safe provenance metadata from a JSOC Fido response."""
+    if result is None:
+        return {}
+    block = None
+    try:
+        block = result["jsoc"]
+    except Exception:
+        try:
+            for item in result:
+                block = item
+                break
+        except Exception:
+            block = result
+    if block is None:
+        return {}
+    try:
+        if hasattr(block, "show") and len(block) > 0:
+            block = block.show()
+    except Exception:
+        pass
+    try:
+        if len(block) == 0:
+            return {}
+        row = block[-1]
+    except Exception:
+        return {}
+    colnames = list(getattr(block, "colnames", []) or [])
+    col_map = {str(c).lower(): c for c in colnames}
+    keys = (
+        "t_rec",
+        "telescop",
+        "instrume",
+        "wavelnth",
+        "car_rot",
+        "quality",
+        "harpnum",
+        "noaa_ars",
+        "usflux",
+        "totusjz",
+        "totpot",
+        "meangam",
+    )
+    out: Dict[str, Any] = {}
+    for k in keys:
+        col = col_map.get(k)
+        if not col:
+            continue
+        try:
+            val = row[col]
+        except Exception:
+            continue
+        if val is None or getattr(val, "masked", False):
+            continue
+        if hasattr(val, "item") and not isinstance(val, (str, bytes)):
+            try:
+                val = val.item()
+            except Exception:
+                pass
+        if isinstance(val, (int, float, bool)):
+            out[k] = val
+        else:
+            s = str(val).strip()
+            if s and s not in ("--", "None", "nan", "NaN"):
+                out[k] = s
+    return out
+
+
 def _search_jsoc_single_latest(
     Fido: Any,
     a: Any,
@@ -382,15 +470,26 @@ def _search_jsoc_single_latest(
     sample_min: int,
     end: Any,
     jsoc_email: str,
+    quality_zero: bool = True,
 ) -> Any:
     """Query JSOC and re-query a tight 60s window around the latest record so results are never sliced."""
-    res = Fido.search(
+    base_attrs = [
         a.Time(end - hours * u.hour, end),
         a.jsoc.Series(series),
         a.jsoc.Segment(segment),
         a.jsoc.Notify(jsoc_email),
         a.Sample(sample_min * u.minute),
-    )
+    ]
+    res = None
+    if quality_zero and hasattr(a.jsoc, "Keyword"):
+        try:
+            res = Fido.search(*base_attrs, a.jsoc.Keyword("QUALITY") == 0)
+            if _fido_file_count(res) == 0:
+                res = None
+        except Exception:
+            res = None
+    if res is None:
+        res = Fido.search(*base_attrs)
     count = _fido_file_count(res)
     if count == 0:
         return None
@@ -556,7 +655,9 @@ def _try_sunpy_fido_plate(
                     jsoc_email=jsoc_email,
                 )
                 if selected is not None:
-                    source_label = f"SunPy Fido / JSOC ({nrt_series})"
+                    jsoc_meta = _extract_jsoc_metadata(selected)
+                    cr_str = f", CR {jsoc_meta['car_rot']}" if jsoc_meta.get("car_rot") is not None else ""
+                    source_label = f"SunPy Fido / JSOC ({nrt_series}{cr_str})"
             except Exception:
                 selected = None
         if selected is None:
@@ -589,9 +690,51 @@ def _try_sunpy_fido_plate(
                     jsoc_email=jsoc_email,
                 )
                 if selected is not None:
-                    source_label = f"SunPy Fido / JSOC ({series})"
+                    jsoc_meta = _extract_jsoc_metadata(selected)
+                    cr_str = f", CR {jsoc_meta['car_rot']}" if jsoc_meta.get("car_rot") is not None else ""
+                    source_label = f"SunPy Fido / JSOC ({series}{cr_str})"
             except Exception:
                 selected = None
+    elif kind == "solo_eui":
+        wl_nm = float(entry.get("wavelength_nm") or 17.4)
+        soar_prod = str(entry.get("soar_product") or "EUI-FSI174-IMAGE")
+        for days in (7, 21):
+            try:
+                res = Fido.search(
+                    a.Time(end - days * u.day, end),
+                    a.Instrument("EUI"),
+                    a.Wavelength(wl_nm * u.nm),
+                    a.Level(2),
+                )
+                for client_key, label in (("soar", "SOAR"), ("vso", "VSO")):
+                    try:
+                        tbl = res[client_key]
+                        if len(tbl) > 0:
+                            selected = _latest_fido_slice([tbl])
+                            if selected is not None:
+                                source_label = f"SunPy Fido / {label} (L2, {days}d)"
+                                break
+                    except Exception:
+                        continue
+                if selected is not None:
+                    break
+            except Exception:
+                pass
+            if selected is None and hasattr(a, "soar"):
+                try:
+                    res_s = Fido.search(
+                        a.Time(end - days * u.day, end),
+                        a.Instrument("EUI"),
+                        a.soar.Product(soar_prod),
+                        a.Level(1),
+                    )
+                    if _fido_file_count(res_s):
+                        selected = _latest_fido_slice(res_s)
+                        if selected is not None:
+                            source_label = f"SunPy Fido / SOAR (L1, {days}d)"
+                            break
+                except Exception:
+                    continue
     elif kind in ("lasco_c2", "lasco_c3"):
         det = "C2" if kind == "lasco_c2" else "C3"
         for desc, hours, sample_min in (

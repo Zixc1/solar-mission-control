@@ -780,6 +780,7 @@ def _render_imagery_section(
         '<button type="button" class="filter-btn" data-filter="sdo">SDO</button>'
         '<button type="button" class="filter-btn" data-filter="lasco">LASCO</button>'
         '<button type="button" class="filter-btn" data-filter="stereo">STEREO-A</button>'
+        '<button type="button" class="filter-btn" data-filter="solo">Solar Orbiter</button>'
         '<button type="button" class="filter-btn" data-filter="aurora">Aurora</button>'
         '<button type="button" class="filter-btn" data-filter="synoptic">Synoptic</button>'
         '<button type="button" class="filter-btn" data-filter="lyra">LYRA</button>'
@@ -924,6 +925,26 @@ def render_html_dashboard(
         if analogs
         else "Quiet / nominal conditions — no historical storm analog triggered."
     )
+    sci_ctx = diag.get("science_context") or {}
+    hek_sum = sci_ctx.get("hek_summary") or {}
+    hek_counts = hek_sum.get("counts") or {}
+    hek_fl = sci_ctx.get("hek_flares") or {}
+    hek_fl_count = hek_counts.get("FL", hek_fl.get("count", 0))
+    hek_ar_count = hek_counts.get("AR", 0)
+    hek_ch_count = hek_counts.get("CH", 0)
+    sharp_ctx = sci_ctx.get("hmi_sharp") or {}
+    solo_mag_ctx = sci_ctx.get("solo_cdaweb_mag") or {}
+    sharp_line = (
+        f"HARP {sharp_ctx.get('harpnum')} (NOAA {sharp_ctx.get('noaa_ars') or 'N/A'})"
+        if sharp_ctx.get("available")
+        else "Unavailable / JSOC pending"
+    )
+    solo_line = (
+        f"|B| med {format_number(solo_mag_ctx.get('median_bt_nt'), '.1f')} nT (max {format_number(solo_mag_ctx.get('max_bt_nt'), '.1f')} nT)"
+        if solo_mag_ctx.get("available")
+        else "Unavailable / offline"
+    )
+
     diag_html = (
         f'<div class="card"><h3>Magnetopause Standoff (Shue 1998)</h3>'
         f'<div class="card-value">{_esc(format_number(mp.get("standoff_re"), ".2f"))} R_E</div>'
@@ -942,6 +963,10 @@ def render_html_dashboard(
         f'<p>STEREO-A Sep: <strong>{_esc(format_number(stereo.get("separation_deg"), "+.1f"))} deg HEE</strong></p>'
         f'<p class="muted">24h Risk Trend: {_esc(trend.get("label", "INSUFFICIENT DATA"))}</p>'
         f'<p class="muted">Storm Analogs: {_esc(analog_str)}</p></div>'
+        f'<div class="card"><h3>SunPy Deep-Space &amp; AR Context</h3>'
+        f'<p>HEK: <strong>{int(hek_fl_count or 0)} FL</strong> / {int(hek_ar_count or 0)} AR / {int(hek_ch_count or 0)} CH</p>'
+        f'<p class="muted">HMI SHARP: {_esc(sharp_line)}</p>'
+        f'<p class="muted">SolO MAG (CDAWeb): {_esc(solo_line)}</p></div>'
         f'<div class="card"><h3>System Impact Matrix</h3><ul class="provenance">{impact_rows}</ul></div>'
     )
 

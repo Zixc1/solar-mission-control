@@ -1,0 +1,198 @@
+"""Stdlib-only unit tests for extended SunPy providers (HEK, JSOC, SOAR, CDAWeb, SHARP, Cutout)."""
+
+from __future__ import annotations
+
+import json
+import unittest
+from datetime import datetime, timedelta, timezone
+from types import SimpleNamespace
+
+from tests import conftest  # noqa: F401
+from solar_mission_control.config.models import AppConfig
+from solar_mission_control.publication.snapshot_builder import build_report_snapshot
+from solar_mission_control.processing.quality_assessment import assess_data_quality, build_measurements
+from solar_mission_control.providers.sunpy import (
+    imagery as imagery_mod,
+    parse_noaa_heliographic_location,
+    summarize_solo_mag_dataframe,
+)
+from solar_mission_control.providers.sunpy.cutout import pick_target_active_region
+from solar_mission_control.providers.sunpy.hek import _extract_hek_rows
+from solar_mission_control.providers.sunpy.sharp import _select_best_sharp_record
+from solar_mission_control.reporting.html_report import render_html_dashboard
+from solar_mission_control.risk.engine import RiskEngine
+
+
+class TestSunpyExtended(unittest.TestCase):
+    def test_hek_row_extraction_is_json_safe(self) -> None:
+        class _Masked:
+            masked = True
+
+        class _Scalar:
+            def item(self) -> float:
+                return 1450.5
+
+        class _FakeHekTable(list):
+            colnames = ["event_type", "fl_goescls", "fl_peakflux", "ar_noaanum", "SOL_standard"]
+
+            def show(self, *cols):  # type: ignore[no-untyped-def]
+                return self
+
+        tbl = _FakeHekTable([
+            {
+                "event_type": "FL",
+                "fl_goescls": "M1.4",
+                "fl_peakflux": _Scalar(),
+                "ar_noaanum": _Masked(),
+                "SOL_standard": "SOL2026-11-29T10:00:00",
+            }
+        ])
+        rows = _extract_hek_rows({"hek": tbl})
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["fl_goescls"], "M1.4")
+        self.assertEqual(rows[0]["fl_peakflux"], 1450.5)
+        self.assertIsNone(rows[0]["ar_noaanum"])
+        json.dumps(rows)
+
+    def test_jsoc_quality_keyword_and_metadata_extraction(self) -> None:
+        class _FakeBlock(list):
+            colnames = ["T_REC", "CAR_ROT", "QUALITY"]
+
+            def show(self):  # type: ignore[no-untyped-def]
+                return self
+
+        res = SimpleNamespace(
+            file_num=1,
+            __getitem__=lambda self, k: _FakeBlock([{"T_REC": "2026.11.29_14:00:00_TAI", "CAR_ROT": 2317, "QUALITY": 0}]),
+        )
+        # Verify _extract_jsoc_metadata handles dict-like unified response
+        unified = {"jsoc": _FakeBlock([{"T_REC": "2026.11.29_14:00:00_TAI", "CAR_ROT": 2317, "QUALITY": 0}])}
+        meta = imagery_mod._extract_jsoc_metadata(unified)
+        self.assertEqual(meta["car_rot"], 2317)
+        self.assertEqual(meta["quality"], 0)
+
+        calls: list[tuple] = []
+
+        class _FakeFido:
+            @staticmethod
+            def search(*args):  # type: ignore[no-untyped-def]
+                calls.append(args)
+                return SimpleNamespace(file_num=1)
+
+        class _FakeKeyword:
+            def __init__(self, kw: str) -> None:
+                self.kw = kw
+
+            def __eq__(self, val: object) -> tuple:  # type: ignore[override]
+                return ("Keyword", self.kw, val)
+
+        fake_u = SimpleNamespace(hour=timedelta(hours=1), minute=timedelta(minutes=1), second=timedelta(seconds=1))
+        fake_a = SimpleNamespace(
+            Time=lambda s, e: ("Time", s, e),
+            Sample=lambda val: ("Sample", val),
+            jsoc=SimpleNamespace(
+                Series=lambda s: ("Series", s),
+                Segment=lambda seg: ("Segment", seg),
+                Notify=lambda em: ("Notify", em),
+                Keyword=_FakeKeyword,
+            ),
+        )
+        selected = imagery_mod._search_jsoc_single_latest(
+            _FakeFido,
+            fake_a,
+            fake_u,
+            lambda d: d,
+            series="hmi.M_45s_nrt",
+            segment="magnetogram",
+            hours=6,
+            sample_min=45,
+            end=datetime(2026, 11, 29, 14, 0, tzinfo=timezone.utc),
+            jsoc_email="ops@example.org",
+            quality_zero=True,
+        )
+        self.assertIsNotNone(selected)
+        self.assertIn(("Keyword", "QUALITY", 0), calls[0])
+
+    def test_solo_eui_catalog_entries_present(self) -> None:
+        keys = {e["key"]: e for e in imagery_mod._IMAGERY_CATALOG}
+        self.assertIn("solo_eui_fsi174", keys)
+        self.assertIn("solo_eui_fsi304", keys)
+        self.assertEqual(keys["solo_eui_fsi174"]["category"], "solo")
+        self.assertEqual(keys["solo_eui_fsi304"]["sunpy_kind"], "solo_eui")
+
+    def test_cdaweb_solo_mag_summary(self) -> None:
+        rows = [
+            {"timestamp": "2026-11-28T00:00:00Z", "B_RTN_0": 3.0, "B_RTN_1": 4.0, "B_RTN_2": 0.0},
+            {"timestamp": "2026-11-28T00:01:00Z", "B_RTN_0": float("nan"), "B_RTN_1": 1.0, "B_RTN_2": 1.0},
+            {"timestamp": "2026-11-28T00:02:00Z", "B_RTN_0": 0.0, "B_RTN_1": 0.0, "B_RTN_2": 10.0},
+        ]
+        summary = summarize_solo_mag_dataframe(rows)
+        self.assertTrue(summary["available"])
+        self.assertEqual(summary["sample_count"], 2)
+        self.assertEqual(summary["median_bt_nt"], 7.5)
+        self.assertEqual(summary["max_bt_nt"], 10.0)
+        self.assertEqual(summary["end_utc"], "2026-11-28T00:02:00Z")
+
+    def test_sharp_record_selection_prefers_high_risk_noaa_ar(self) -> None:
+        class _FakeBlock(list):
+            colnames = ["T_REC", "HARPNUM", "NOAA_ARS", "USFLUX", "CAR_ROT"]
+
+            def show(self):  # type: ignore[no-untyped-def]
+                return self
+
+        res = {
+            "jsoc": _FakeBlock([
+                {"T_REC": "2026.11.29_12:00:00_TAI", "HARPNUM": 1001, "NOAA_ARS": "14500", "USFLUX": 1e22, "CAR_ROT": 2317},
+                {"T_REC": "2026.11.29_12:00:00_TAI", "HARPNUM": 1002, "NOAA_ARS": "14584", "USFLUX": 5e21, "CAR_ROT": 2317},
+            ])
+        }
+        ars = [
+            {"region": "14500", "m_flare_prob": 5, "x_flare_prob": 0, "area": 100},
+            {"region": "14584", "m_flare_prob": 45, "x_flare_prob": 10, "area": 300},
+        ]
+        chosen = _select_best_sharp_record(res, ars)
+        self.assertIsNotNone(chosen)
+        self.assertEqual(chosen["harpnum"], 1002)
+        self.assertEqual(chosen["noaa_ars"], "14584")
+
+    def test_cutout_noaa_location_parser_and_target_picker(self) -> None:
+        self.assertEqual(parse_noaa_heliographic_location("S12E34"), (-12.0, -34.0))
+        self.assertEqual(parse_noaa_heliographic_location("N08W45"), (8.0, 45.0))
+        self.assertIsNone(parse_noaa_heliographic_location("INVALID"))
+
+        ars = [
+            {"region": "14501", "location": "S10E88", "x_flare_prob": 30, "m_flare_prob": 60, "area": 400},
+            {"region": "14502", "location": "N14W22", "x_flare_prob": 10, "m_flare_prob": 35, "area": 250},
+        ]
+        label, lat, lon = pick_target_active_region(ars)
+        self.assertEqual(label, "AR 14502")
+        self.assertEqual((lat, lon), (14.0, 22.0))
+
+    def test_html_dashboard_renders_solo_filter_and_sunpy_context_card(self) -> None:
+        now = datetime(2026, 11, 29, 12, 0, tzinfo=timezone.utc)
+        cfg = AppConfig()
+        meas = build_measurements(xray=[], protons=[], solar_wind=[], kp=[], dst=[], risk_cfg=cfg.risk, reference_time=now)
+        qual = assess_data_quality(meas, cfg.risk.required_components)
+        risk, outlook = RiskEngine(cfg.risk).assess(meas)
+        sci_ctx = {
+            "context_only": True,
+            "excluded_from_risk": True,
+            "hek_summary": {"available": True, "counts": {"FL": 3, "AR": 2, "CH": 1}, "sample_classes": ["C1.6"]},
+            "hmi_sharp": {"available": True, "harpnum": 9901, "noaa_ars": "14584"},
+            "solo_cdaweb_mag": {"available": True, "median_bt_nt": 8.4, "max_bt_nt": 14.2},
+        }
+        snap = build_report_snapshot(
+            run_id="run-sunpy-ext",
+            config=cfg,
+            measurements=meas,
+            quality=qual,
+            risk=risk,
+            outlook=outlook,
+            science_context=sci_ctx,
+        )
+        htm = render_html_dashboard(snap, asset_prefix="./", static_mode=True)
+        self.assertIn('data-filter="solo"', htm)
+        self.assertIn("SunPy Deep-Space &amp; AR Context", htm)
+        self.assertIn("3 FL", htm)
+        self.assertIn("HARP 9901", htm)
+        self.assertIn("8.4 nT", htm)

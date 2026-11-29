@@ -7,7 +7,7 @@ from datetime import datetime, timedelta
 import concurrent.futures
 import os
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Sequence
 
 from solar_mission_control.config.models import AppConfig
 from solar_mission_control.core.clock import utcnow
@@ -20,7 +20,14 @@ from solar_mission_control.providers.lyra import fetch_lyra_level4_png
 from solar_mission_control.providers.noaa import NoaaSwpcProvider, classify_swpc_alerts
 from solar_mission_control.providers.product_result import ProductResult
 from solar_mission_control.providers.psp import PSPProvider
-from solar_mission_control.providers.sunpy import acquire_solar_imagery, load_local_sunpy_context, query_hek_events
+from solar_mission_control.providers.sunpy import (
+    acquire_aia_ar_cutout_plate,
+    acquire_sharp_patch_plate,
+    acquire_solar_imagery,
+    fetch_solo_cdaweb_mag,
+    load_local_sunpy_context,
+    query_hek_summary,
+)
 from solar_mission_control.storage.database import Database
 from solar_mission_control.storage.event_repository import EventRepository
 from solar_mission_control.storage.observation_versions import ObservationVersionRepository
@@ -149,6 +156,7 @@ class AcquisitionCycle:
         local_sunpy_products: list[Dict[str, Any]] = (),  # type: ignore[assignment]
         *,
         include_imagery: bool = True,
+        active_regions: Sequence[Dict[str, Any]] = (),
     ) -> tuple[Dict[str, Any], List[Dict[str, Any]]]:
         """Run slower optional science context (PSP + SunPy Fido/HEK + LYRA + observatory imagery) off risk path."""
         ctx: Dict[str, Any] = {"context_only": True, "excluded_from_risk": True, "unavailable_plates": []}
@@ -197,21 +205,59 @@ class AcquisitionCycle:
             now_dt = utcnow()
             start_iso = (now_dt - timedelta(days=max(1, int(self.config.acquisition.donki_lookback_days)))).strftime("%Y-%m-%dT%H:%M:%S")
             end_iso = now_dt.strftime("%Y-%m-%dT%H:%M:%S")
+            jsoc_email = os.environ.get("JSOC_EMAIL", "").strip()
             try:
                 with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
-                    fut = pool.submit(query_hek_events, start_iso, end_iso, "FL")
-                    hek_rows = fut.result(timeout=12)
+                    fut = pool.submit(query_hek_summary, start_iso, end_iso)
+                    hek_summary = fut.result(timeout=12)
+                ctx["hek_summary"] = hek_summary
                 ctx["hek_flares"] = {
-                    "available": bool(hek_rows),
-                    "count": len(hek_rows),
-                    "sample_classes": [
-                        str(r.get("fl_goescls") or "")
-                        for r in hek_rows[:8]
-                        if isinstance(r, dict) and r.get("fl_goescls")
-                    ],
+                    "available": bool((hek_summary.get("flares") or []) or hek_summary.get("available")),
+                    "count": int((hek_summary.get("counts") or {}).get("FL") or 0),
+                    "sample_classes": list(hek_summary.get("sample_classes") or []),
                 }
             except Exception as exc:
                 ctx["hek_flares"] = {"available": False, "count": 0, "error": type(exc).__name__}
+
+            try:
+                with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
+                    fut = pool.submit(fetch_solo_cdaweb_mag, self.science_cache_dir / "fits")
+                    ctx["solo_cdaweb_mag"] = fut.result(timeout=20)
+            except Exception as exc:
+                ctx["solo_cdaweb_mag"] = {"available": False, "error": type(exc).__name__}
+
+            if include_imagery and self.config.publication.include_images and jsoc_email:
+                try:
+                    with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
+                        fut = pool.submit(
+                            acquire_sharp_patch_plate,
+                            img_out_dir,
+                            self.science_cache_dir / "fits",
+                            jsoc_email=jsoc_email,
+                            active_regions=active_regions,
+                        )
+                        sharp_plate, sharp_meta = fut.result(timeout=30)
+                    ctx["hmi_sharp"] = sharp_meta
+                    if sharp_plate is not None:
+                        plates.append(sharp_plate)
+                except Exception as exc:
+                    ctx["hmi_sharp"] = {"available": False, "error": type(exc).__name__}
+
+                try:
+                    with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
+                        fut = pool.submit(
+                            acquire_aia_ar_cutout_plate,
+                            img_out_dir,
+                            self.science_cache_dir / "fits",
+                            jsoc_email=jsoc_email,
+                            active_regions=active_regions,
+                        )
+                        cutout_plate, cutout_meta = fut.result(timeout=30)
+                    ctx["aia_cutout"] = cutout_meta
+                    if cutout_plate is not None:
+                        plates.append(cutout_plate)
+                except Exception as exc:
+                    ctx["aia_cutout"] = {"available": False, "error": type(exc).__name__}
 
         if local_sunpy_products and self.config.acquisition.enable_sunpy_context:
             items = load_local_sunpy_context(local_sunpy_products)
