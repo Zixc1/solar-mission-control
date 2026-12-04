@@ -57,8 +57,12 @@ class TestParsing(unittest.TestCase):
             {"product_id": "A1", "issue_datetime": (now - timedelta(hours=1)).isoformat(), "message": "WARNING: Geomagnetic K-index of 5"},
             {"product_id": "A2", "issue_datetime": (now - timedelta(hours=1)).isoformat(), "message": "CANCEL WATCH: Geomagnetic"},
             {"product_id": "A3", "issue_datetime": (now - timedelta(hours=1)).isoformat(), "message": "SUMMARY: X-ray Event"},
+            {"product_id": "A4", "issue_datetime": (now - timedelta(hours=12)).isoformat(), "message": "WARNING: Geomagnetic K-index of 4"},
+            {"product_id": "A5", "issue_datetime": (now - timedelta(hours=4)).isoformat(), "message": "WARNING: Geomagnetic K-index of 4 Valid To: 2026 May 10 1000 UTC"},
+            {"product_id": "A6", "issue_datetime": (now - timedelta(hours=2)).isoformat(), "message": "WARNING: Geomagnetic K-index of 4 Valid To: 2026 May 10 1600 UTC"},
         ], reference_time=now)
-        self.assertEqual(cls_alerts["active_count"], 1)
+        self.assertEqual(cls_alerts["active_count"], 2)
+        self.assertEqual([a["product_id"] for a in cls_alerts["active"]], ["A1", "A6"])
 
         f_rows = [{"time-tag": f"2025-{m:02d}", "f10.7": 150.0 + m} for m in range(1, 13)] + [{"time-tag": "2026-01", "f10.7": 165.0}, {"time-tag": "2026-02", "f10.7": 170.0}]
         cyc = parse_f107_cycle_payload(FetchResult(url="https://example.org/f107_cycle", status=TransportStatus.OK, data=f_rows))

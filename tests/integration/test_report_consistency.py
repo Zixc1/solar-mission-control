@@ -324,10 +324,19 @@ class TestReportConsistency(unittest.TestCase):
         risk, outlook = RiskEngine(cfg.risk).assess(meas)
         events_payload = {
             "flares": [
-                {"begin_time": "2026-11-27T14:00:00+00:00", "peak_time": "2026-11-27T14:13:00+00:00", "class_type": "C1.6", "active_region": 14584},
-                {"begin_time": "2026-12-03T15:00:00+00:00", "peak_time": "2026-12-03T15:08:00+00:00", "class_type": "M1.1", "active_region": 14588},
+                {"begin_time": "2026-12-03T18:00:00+00:00", "peak_time": "2026-12-03T18:13:00+00:00", "class_type": "B9.0", "active_region": 14580},
+                {"begin_time": "2026-12-04T00:00:00+00:00", "peak_time": "2026-12-04T00:13:00+00:00", "class_type": "C1.6", "active_region": 14584},
+                {"begin_time": "2026-12-04T06:00:00+00:00", "peak_time": "2026-12-04T06:08:00+00:00", "class_type": "M1.1", "active_region": 14588},
             ],
-            "cmes": [],
+            "cmes": [
+                {
+                    "activity_id": "2026-12-04T02:00:00-CME-001",
+                    "start_time": "2026-12-04T02:00:00+00:00",
+                    "speed_kms": 520.0,
+                    "is_earth_directed": False,
+                    "note": "Faint CME observed to the NE in SOHO LASCO C2/C3 and STEREO-A COR2 without trailing mid-word truncation.",
+                }
+            ],
         }
         cme_arrivals = [
             {
@@ -406,8 +415,10 @@ class TestReportConsistency(unittest.TestCase):
         self.assertNotIn("passed 93 h ago", htm)
         # 2. Days+hours formatting in CME cards (56h -> 2d 8h (56 h))
         self.assertIn("2d 8h (56 h)", htm)
-        # 3. Alerts & Event Feed sorts newest/most severe flare (M1.1) before older C1.6
+        # 3. Alerts & Event Feed sorts newest/most severe flare (M1.1) before older C1.6, and hides >10h passed flares (B9.0)
         self.assertLess(htm.index("GOES peak M1.1"), htm.index("GOES peak C1.6"))
+        self.assertNotIn("GOES peak B9.0", htm)
+        self.assertIn("without trailing mid-word truncation.", htm)
         # 4. Component scoring explanation & methodology present
         self.assertIn("scoring-methodology", htm)
         self.assertIn("bento-comp-why", htm)

@@ -4,9 +4,11 @@ from __future__ import annotations
 
 import html
 import json
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
+from solar_mission_control.core.clock import utcnow
 from solar_mission_control.domain.incidents import AlertIncident
 from solar_mission_control.domain.snapshots import ReportSnapshot, unfreeze_value
 from solar_mission_control.processing.finite_numbers import is_finite_number
@@ -33,6 +35,56 @@ def _load_template(rel_path: str) -> str:
 
 def _esc(val: Any) -> str:
     return html.escape("" if val is None else str(val), quote=True)
+
+
+EVENT_PASSED_CUTOFF_HOURS = 10.0
+
+
+def _truncate_words(text: Any, max_chars: int) -> str:
+    """Truncate text cleanly at a word boundary without chopping mid-word."""
+    clean = " ".join(str(text or "").split())
+    if len(clean) <= max_chars:
+        return clean
+    cut = clean.rfind(" ", 0, max_chars + 1)
+    if cut < max_chars // 2:
+        cut = max_chars
+    trimmed = clean[:cut].rstrip(" ,;:-")
+    return f"{trimmed}..." if trimmed else clean[:max_chars]
+
+
+def _format_expandable_text(text: Any, preview_chars: int = 240) -> str:
+    """Render full text cleanly, using an expandable <details> toggle only when very long."""
+    clean = " ".join(str(text or "").split())
+    if not clean:
+        return ""
+    if len(clean) <= preview_chars:
+        return _esc(clean)
+    preview = _truncate_words(clean, preview_chars)
+    return (
+        f'<details class="note-expand"><summary>{_esc(preview)}</summary>'
+        f'<div class="note-full">{_esc(clean)}</div></details>'
+    )
+
+
+def _is_within_passed_window(
+    ts_val: Any,
+    ref_dt: datetime,
+    *,
+    max_hours: float = EVENT_PASSED_CUTOFF_HOURS,
+) -> bool:
+    """Return True when ``ts_val`` is unparseable or within ``max_hours`` before ``ref_dt``."""
+    dt = parse_utc_timestamp(ts_val)
+    if dt is None:
+        return True
+    return dt >= (ref_dt - timedelta(hours=max_hours))
+
+
+def _is_active_swpc_bulletin(item: Dict[str, Any], ref_dt: datetime) -> bool:
+    """Return True when a SWPC bulletin has not expired past ``ref_dt`` or passed >10h ago."""
+    valid_to = parse_utc_timestamp(item.get("valid_to"))
+    if valid_to is not None:
+        return valid_to >= ref_dt
+    return _is_within_passed_window(item.get("issue_datetime"), ref_dt)
 
 
 _SVG_ICONS: Dict[str, str] = {
@@ -464,15 +516,40 @@ def _render_alerts_event_feed(
     diag: Dict[str, Any],
     evs: Dict[str, Any],
     incidents: Sequence[AlertIncident],
+    *,
+    ref_dt: Optional[datetime] = None,
 ) -> str:
+    now_ref = ref_dt or utcnow()
     raw = evs.get("events") or {}
     extra = diag.get("conditions_extra") or {}
     swpc_alerts = extra.get("swpc_alerts") or {}
+    active_arrival_ids = {
+        str(c.get("activity_id") or "").strip()
+        for c in (diag.get("cme_arrivals") or ())
+        if isinstance(c, dict)
+        and c.get("activity_id")
+        and not (is_finite_number(c.get("hours_until_arrival")) and float(c["hours_until_arrival"]) < -EVENT_PASSED_CUTOFF_HOURS)
+    }
 
-    flares = list(raw.get("flares") or [])
-    cmes = list(raw.get("cmes") or [])
-    rbe_list = list(raw.get("rbe") or [])
-    swpc_combined = list(swpc_alerts.get("active") or []) + list(swpc_alerts.get("recent_72h") or [])
+    flares = [
+        f for f in (raw.get("flares") or ())
+        if isinstance(f, dict) and _is_within_passed_window(f.get("end_time") or f.get("peak_time") or f.get("begin_time"), now_ref)
+    ]
+    cmes = [
+        c for c in (raw.get("cmes") or ())
+        if isinstance(c, dict) and (
+            _is_within_passed_window(c.get("start_time"), now_ref)
+            or (bool(c.get("is_earth_directed")) and str(c.get("activity_id") or "").strip() in active_arrival_ids)
+        )
+    ]
+    rbe_list = [
+        r for r in (raw.get("rbe") or ())
+        if isinstance(r, dict) and _is_within_passed_window(r.get("eventTime") or r.get("start_time"), now_ref)
+    ]
+    swpc_combined = [
+        item for item in (swpc_alerts.get("active") or [])
+        if isinstance(item, dict) and _is_active_swpc_bulletin(item, now_ref)
+    ]
     seen_swpc = set()
     swpc_dedup: List[Dict[str, Any]] = []
     for item in swpc_combined:
@@ -635,7 +712,7 @@ def _render_alerts_event_feed(
 
     radio_cards = []
     for a in swpc_dedup[:8]:
-        msg = " ".join(str(a.get("message") or "").split())[:140]
+        msg = _truncate_words(a.get("message") or "", 180)
         sev = str(a.get("severity") or "Advisory").upper()
         is_warn = sev in ("WARNING", "EXTREME", "HIGH")
         raw_title = str(a.get("alert_type") or "Radio Bursts")
@@ -688,7 +765,7 @@ def _render_alerts_event_feed(
                 pill_txt="Earth CME" if earth else f"{sp} km/s",
                 heading=f"{'Earth-Directed CME' if earth else 'Coronal Mass Ejection'} · {sp} km/s",
                 ts_val=c.get("start_time"),
-                body=str(c.get("note") or c.get("activity_id") or f"Half-angle {ha} deg")[:135],
+                body=_truncate_words(c.get("note") or c.get("activity_id") or f"Half-angle {ha} deg", 180),
                 status_note=f"Half-angle {ha} deg" if c.get("half_angle_deg") else "",
             )
         )
@@ -789,8 +866,19 @@ def _extract_embedded_chart_data(snap: Dict[str, Any], diag: Dict[str, Any], evs
 
 
 def _render_events_section(snap: Dict[str, Any], diag: Dict[str, Any]) -> str:
+    ref_dt = parse_utc_timestamp(snap.get("generated_at")) or utcnow()
     evs = build_events_section(snap)
     raw = evs["events"]
+    cme_arrivals_raw = [
+        c for c in (diag.get("cme_arrivals") or ())
+        if isinstance(c, dict)
+        and not (is_finite_number(c.get("hours_until_arrival")) and float(c["hours_until_arrival"]) < -EVENT_PASSED_CUTOFF_HOURS)
+    ]
+    active_arrival_ids = {
+        str(c.get("activity_id") or "").strip()
+        for c in cme_arrivals_raw
+        if c.get("activity_id")
+    }
     summary_cards = (
         '<div class="events-summary-grid">'
         f'<div class="card"><h3>Solar Flares</h3><div class="card-value">{evs["flare_count"]}</div></div>'
@@ -800,7 +888,6 @@ def _render_events_section(snap: Dict[str, Any], diag: Dict[str, Any]) -> str:
         "</div>"
     )
 
-    cme_arrivals_raw = list(diag.get("cme_arrivals") or [])
     cme_arrivals = sorted(
         cme_arrivals_raw,
         key=lambda c: (
@@ -850,7 +937,10 @@ def _render_events_section(snap: Dict[str, Any], diag: Dict[str, Any]) -> str:
 
     rows_html: List[str] = []
     sorted_flares = sorted(
-        list(raw.get("flares") or []),
+        [
+            f for f in (raw.get("flares") or ())
+            if isinstance(f, dict) and _is_within_passed_window(f.get("end_time") or f.get("peak_time") or f.get("begin_time"), ref_dt)
+        ],
         key=lambda f: (parse_utc_timestamp(f.get("peak_time") or f.get("begin_time")).timestamp() if parse_utc_timestamp(f.get("peak_time") or f.get("begin_time")) else 0.0),
         reverse=True,
     )
@@ -861,17 +951,24 @@ def _render_events_section(snap: Dict[str, Any], diag: Dict[str, Any]) -> str:
             f"<td>{_esc(f.get('source_location') or '')} AR {_esc(f.get('active_region') or '-')}</td></tr>"
         )
     sorted_cmes = sorted(
-        list(raw.get("cmes") or []),
+        [
+            c for c in (raw.get("cmes") or ())
+            if isinstance(c, dict) and (
+                _is_within_passed_window(c.get("start_time"), ref_dt)
+                or (bool(c.get("is_earth_directed")) and str(c.get("activity_id") or "").strip() in active_arrival_ids)
+            )
+        ],
         key=lambda c: (parse_utc_timestamp(c.get("start_time")).timestamp() if parse_utc_timestamp(c.get("start_time")) else 0.0),
         reverse=True,
     )
     for c in sorted_cmes[:8]:
         earth = "Earth-Directed" if c.get("is_earth_directed") else "Off-Axis"
         sp = format_number(c.get("speed_kms"), ".0f")
+        note_html = _format_expandable_text(c.get("note") or c.get("activity_id") or "", preview_chars=320)
         rows_html.append(
             f"<tr><td>CME</td><td>{_esc(c.get('start_time') or 'N/A')}</td>"
             f"<td><strong>{sp} km/s</strong> ({_esc(earth)})</td>"
-            f"<td>{_esc((c.get('note') or c.get('activity_id') or '')[:95])}</td></tr>"
+            f"<td>{note_html}</td></tr>"
         )
     table_html = (
         '<div class="table-wrap"><table class="events-table"><thead><tr>'
@@ -1171,13 +1268,17 @@ def render_html_dashboard(
     else:
         incident_cards_html = '<p class="muted">No active operational alert incidents.</p>'
 
+    ref_dt = parse_utc_timestamp(snap.get("generated_at")) or utcnow()
     extra = diag["conditions_extra"]
     swpc_alerts_info = extra.get("swpc_alerts") or {}
-    swpc_active = swpc_alerts_info.get("active") or []
+    swpc_active = [
+        a for a in (swpc_alerts_info.get("active") or [])
+        if isinstance(a, dict) and _is_active_swpc_bulletin(a, ref_dt)
+    ]
     swpc_alerts_html = ""
     if swpc_active:
         al_rows = "".join(
-            f"<tr><td>{_esc(a.get('severity'))}</td><td>{_esc(a.get('alert_type'))}</td><td>{_esc(a.get('issue_datetime'))}</td><td>{_esc(str(a.get('message') or '')[:180])}</td></tr>"
+            f"<tr><td>{_esc(a.get('severity'))}</td><td>{_esc(a.get('alert_type'))}</td><td>{_esc(a.get('issue_datetime'))}</td><td>{_format_expandable_text(a.get('message') or '', preview_chars=240)}</td></tr>"
             for a in swpc_active[:6]
         )
         swpc_alerts_html = (
@@ -1278,7 +1379,7 @@ def render_html_dashboard(
 
     kpi_ribbon_html, forecast_quick_strip_html = _render_kpi_ribbon(snap, diag, evs, fc, incidents)
     live_monitor_body = _render_live_risk_monitor_body(snap, diag, risk_class)
-    alerts_feed_html = _render_alerts_event_feed(diag, evs, incidents)
+    alerts_feed_html = _render_alerts_event_feed(diag, evs, incidents, ref_dt=ref_dt)
 
     if report_download_endpoint is None and static_mode:
         import os

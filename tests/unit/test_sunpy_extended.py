@@ -307,3 +307,17 @@ class TestSunpyExtended(unittest.TestCase):
         self.assertIn("12.4 MK", htm)
         self.assertIn("CEA + ARC (rigid)", htm)
         self.assertIn("3 artifact event(s)", htm)
+
+    def test_word_boundary_truncation_and_expandable_notes(self) -> None:
+        from solar_mission_control.reporting.html_report import _format_expandable_text, _truncate_words
+
+        sample = "Faint CME observed to the NE in SOHO LASCO C2/C3 and STEREO-A COR2 without cutting words"
+        short = _truncate_words(sample, 42)
+        self.assertTrue(short.endswith("..."))
+        self.assertFalse(short.endswith("SO..."))
+        self.assertNotIn("  ", short)
+
+        long_msg = " ".join(["bulletin"] * 50)
+        expanded_html = _format_expandable_text(long_msg, preview_chars=120)
+        self.assertIn('<details class="note-expand">', expanded_html)
+        self.assertIn(long_msg, expanded_html)

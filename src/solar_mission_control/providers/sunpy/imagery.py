@@ -63,6 +63,8 @@ def _build_fast_parfive_downloader(total_s: float = 35.0, connect_s: float = 10.
 _HELIOVIEWER_SOURCE_IDS: Dict[str, int] = {
     "lasco_c2": 4,
     "lasco_c3": 5,
+    "solo_eui_fsi174": 84,
+    "solo_eui_fsi304": 85,
 }
 
 _IMAGERY_CATALOG: Tuple[Dict[str, Any], ...] = (
@@ -710,7 +712,10 @@ def _try_helioviewer_jp2_plate(
     timeout_seconds: int = 20,
 ) -> Tuple[Optional[str], Optional[str], Optional[str]]:
     """Fetch a Helioviewer JP2 quicklook map and render it via SunPy Map."""
-    source_id = _HELIOVIEWER_SOURCE_IDS.get(str(entry.get("sunpy_kind") or ""))
+    source_id = (
+        _HELIOVIEWER_SOURCE_IDS.get(str(entry.get("key") or ""))
+        or _HELIOVIEWER_SOURCE_IDS.get(str(entry.get("sunpy_kind") or ""))
+    )
     if source_id is None:
         return None, None, "No Helioviewer sourceId configured"
     jp2_target = fits_cache_dir / f"{entry['key']}_helioviewer.jp2"
@@ -922,43 +927,36 @@ def _try_sunpy_fido_plate(
     elif kind == "solo_eui":
         wl_nm = float(entry.get("wavelength_nm") or 17.4)
         soar_prod = str(entry.get("soar_product") or "EUI-FSI174-IMAGE")
-        for days in (7, 21):
-            try:
-                res = Fido.search(
-                    a.Time(end - days * u.day, end),
-                    a.Instrument("EUI"),
-                    a.Wavelength(wl_nm * u.nm),
-                    a.Level(2),
-                )
-                for client_key, label in (("soar", "SOAR"), ("vso", "VSO")):
-                    try:
-                        tbl = res[client_key]
-                        if len(tbl) > 0:
-                            selected = _latest_fido_slice([tbl])
-                            if selected is not None:
-                                source_label = f"SunPy Fido / {label} (L2, {days}d)"
-                                break
-                    except Exception:
-                        continue
-                if selected is not None:
-                    break
-            except Exception:
-                pass
-            if selected is None and hasattr(a, "soar"):
+        if hasattr(a, "soar"):
+            for days, lvl in ((14, 2), (21, 1)):
                 try:
                     res_s = Fido.search(
                         a.Time(end - days * u.day, end),
                         a.Instrument("EUI"),
                         a.soar.Product(soar_prod),
-                        a.Level(1),
+                        a.Level(lvl),
                     )
                     if _fido_file_count(res_s):
                         selected = _latest_fido_slice(res_s)
                         if selected is not None:
-                            source_label = f"SunPy Fido / SOAR (L1, {days}d)"
+                            source_label = f"SunPy Fido / SOAR (L{lvl}, {days}d)"
                             break
                 except Exception:
                     continue
+        if selected is None:
+            try:
+                res = Fido.search(
+                    a.Time(end - 14 * u.day, end),
+                    a.Instrument("EUI"),
+                    a.Wavelength(wl_nm * u.nm),
+                    a.Level(2),
+                )
+                if _fido_file_count(res):
+                    selected = _latest_fido_slice(res)
+                    if selected is not None:
+                        source_label = "SunPy Fido / VSO (L2, 14d)"
+            except Exception:
+                selected = None
     elif kind in ("lasco_c2", "lasco_c3"):
         det = "C2" if kind == "lasco_c2" else "C3"
         selected, lasco_src = _search_lasco_vso_latest(Fido, a, u, detector=det, end=end)
@@ -988,15 +986,15 @@ def _try_sunpy_fido_plate(
                     obs_iso = _render_fits_with_sunpy(fits_path, dest_png, entry["title"], kind)
                     return obs_iso, source_label, None
         except Exception as exc:
-            if kind not in ("lasco_c2", "lasco_c3"):
+            if kind not in ("lasco_c2", "lasco_c3", "solo_eui"):
                 raise
             vso_err = f"{type(exc).__name__}: {exc}"
 
-    if kind in ("lasco_c2", "lasco_c3"):
+    if kind in ("lasco_c2", "lasco_c3", "solo_eui"):
         hv_obs, hv_src, hv_err = _try_helioviewer_jp2_plate(entry, dest_png, fits_cache_dir)
         if hv_obs is not None and hv_src is not None:
             return hv_obs, hv_src, None
-        return None, None, f"VSO FITS unavailable ({vso_err}); Helioviewer JP2 failed ({hv_err})"
+        return None, None, f"VSO/SOAR FITS unavailable ({vso_err}); Helioviewer JP2 failed ({hv_err})"
 
     return None, None, vso_err or "No matching VSO/JSOC FITS records in search window"
 
@@ -1077,7 +1075,11 @@ def acquire_solar_imagery(
                 eff_timeout = (
                     max(int(fido_timeout_seconds), 120)
                     if (entry["sunpy_kind"] in ("hmi_mag", "hmi_cont") and jsoc_email.strip())
-                    else min(int(fido_timeout_seconds), 35)
+                    else (
+                        min(max(int(fido_timeout_seconds), 45), 55)
+                        if entry["sunpy_kind"] == "solo_eui"
+                        else min(int(fido_timeout_seconds), 35)
+                    )
                 )
                 try:
                     obs_time, fido_src, fido_err = run_with_hard_timeout(
@@ -1132,6 +1134,38 @@ def acquire_solar_imagery(
                     if any(tok in low_err for tok in ("timed out", "timeout", "connect", "fido.fetch")):
                         aia_vso_broken = True
                         last_aia_err = err_msg
+            if not plate_ok and (key in _HELIOVIEWER_SOURCE_IDS or entry["sunpy_kind"] in _HELIOVIEWER_SOURCE_IDS):
+                try:
+                    hv_obs, hv_src, hv_err = run_with_hard_timeout(
+                        _try_helioviewer_jp2_plate,
+                        min(25, int(timeout_seconds) + 5),
+                        {**entry, "title": title},
+                        png_target,
+                        fits_dir,
+                    )
+                    if png_target.is_file() and hv_src and png_target.stat().st_size >= 2048:
+                        pre = _image_metrics(png_target)
+                        pre_fill = pre.get("science_fill_percent")
+                        if pre_fill is not None and float(pre_fill) < 0.5:
+                            png_target.unlink(missing_ok=True)
+                        else:
+                            plate_ok = True
+                            obs_time = hv_obs
+                            source_label = hv_src
+                            method = "sunpy_helioviewer_jp2"
+                            dest_file = png_target
+                            _crop_science_content(png_target)
+                            post = _image_metrics(png_target)
+                            src_dims = f"{pre['width']} x {pre['height']}" if pre.get("width") else None
+                            fin_dims = f"{post['width']} x {post['height']}" if post.get("width") else src_dims
+                            fill_pct = post.get("science_fill_percent", pre_fill)
+                            status["helioviewer_jp2_count"] += 1
+                            err_msg = None
+                    elif hv_err:
+                        err_msg = f"{err_msg}; Helioviewer JP2: {hv_err}" if err_msg else hv_err
+                except Exception as hv_exc:
+                    hv_msg = f"{type(hv_exc).__name__}: {hv_exc}"
+                    err_msg = f"{err_msg}; Helioviewer JP2: {hv_msg}" if err_msg else hv_msg
             if not plate_ok:
                 sunpy_err = err_msg or env_info.get("error") or "SunPy FITS unavailable"
                 logger.info("SunPy FITS unavailable for %s (%s); trying direct/quicklook fallback", key, sunpy_err)

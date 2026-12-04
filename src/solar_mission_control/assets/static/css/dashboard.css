@@ -713,8 +713,13 @@ body.widescreen-mode .plates-grid.imagery-grid { grid-template-columns: repeat(a
 
 .table-wrap { overflow-x: auto; margin-top: 0.72rem; }
 .events-table { width: 100%; border-collapse: collapse; font-size: 0.82rem; }
-.events-table th, .events-table td { text-align: left; padding: 0.48rem 0.62rem; border-bottom: 1px solid var(--border); }
+.events-table th, .events-table td { text-align: left; padding: 0.48rem 0.62rem; border-bottom: 1px solid var(--border); vertical-align: top; word-break: break-word; overflow-wrap: anywhere; }
 .events-table thead { background: var(--card-deep); }
+.note-expand summary { cursor: pointer; list-style: none; }
+.note-expand summary::-webkit-details-marker { display: none; }
+.note-expand summary::after { content: " [more]"; color: var(--accent); font-size: 0.76rem; font-weight: 600; }
+.note-expand[open] summary::after { content: " [less]"; }
+.note-full { margin-top: 0.35rem; white-space: pre-wrap; color: var(--text); font-size: 0.8rem; line-height: 1.45; }
 .full-report pre { white-space: pre-wrap; overflow-wrap: anywhere; font: 0.79rem/1.46 ui-monospace, monospace; background: var(--card-deep); padding: 0.88rem; border-radius: 0.5rem; border: 1px solid var(--border); }
 
 /* Modals & Footer */

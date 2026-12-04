@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta
+import re
+from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional, Sequence
 
 from solar_mission_control.core.clock import ensure_utc, utcnow
@@ -40,13 +41,32 @@ def _classify_alert_type(message: str) -> str:
     return "General"
 
 
+_SWPC_VALID_TO_RE = re.compile(
+    r"(?:Valid\s+To|Now\s+Valid\s+Until)\s*:\s*(\d{4}\s+[A-Za-z]{3}\s+\d{1,2}\s+\d{4})\s*UTC",
+    re.IGNORECASE,
+)
+
+
+def _extract_swpc_valid_to(message: str) -> Optional[datetime]:
+    """Parse embedded NOAA SWPC bulletin expiration timestamps like 'Valid To: 2026 Dec 04 0900 UTC'."""
+    match = _SWPC_VALID_TO_RE.search(message or "")
+    if not match:
+        return None
+    try:
+        return datetime.strptime(" ".join(match.group(1).split()), "%Y %b %d %H%M").replace(tzinfo=timezone.utc)
+    except ValueError:
+        return None
+
+
 def classify_swpc_alerts(
     alerts: Sequence[Dict[str, Any]],
     *,
     reference_time: Optional[datetime] = None,
+    max_passed_hours: float = 10.0,
 ) -> Dict[str, Any]:
-    """Classify SWPC alerts into active, recent 72h, and historical groups (matching v5.8)."""
+    """Classify SWPC alerts into active (non-expired within 10h), recent 72h, and historical groups."""
     now = ensure_utc(reference_time) if reference_time is not None else utcnow()
+    active_cutoff = now - timedelta(hours=max(0.0, float(max_passed_hours)))
     recent_cutoff = now - timedelta(hours=72)
     active: List[Dict[str, Any]] = []
     recent_72h: List[Dict[str, Any]] = []
@@ -61,16 +81,17 @@ def classify_swpc_alerts(
         upper = text.upper()
         cancelled = any(tok in upper for tok in ("CANCEL WATCH", "CANCEL WARNING", "CANCEL ALERT"))
         summary = ("SUMMARY:" in upper) or ("SPACE WEATHER MESSAGE CODE: SUMP" in upper)
-        explicit_end = parse_utc_timestamp(item.get("valid_to") or item.get("expiration_time") or item.get("end_time"))
+        explicit_end = parse_utc_timestamp(item.get("valid_to") or item.get("expiration_time") or item.get("end_time")) or _extract_swpc_valid_to(text)
         valid_window = (
             explicit_end >= now
             if explicit_end is not None
-            else (issued is not None and recent_cutoff <= issued <= now)
+            else (issued is not None and active_cutoff <= issued <= now)
         )
         sev = _classify_alert_severity(text)
         enriched = {
             "product_id": str(item.get("product_id") or ""),
             "issue_datetime": item.get("issue_datetime") or (issued.isoformat() if issued else "Unknown"),
+            "valid_to": explicit_end.isoformat() if explicit_end else None,
             "severity": sev,
             "alert_type": _classify_alert_type(text),
             "message": text,

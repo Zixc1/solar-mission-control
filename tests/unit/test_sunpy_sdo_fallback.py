@@ -56,6 +56,7 @@ class TestSunpySdoFallback(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             with patch.object(imagery_mod, "_check_sunpy_env", return_value=env), \
                  patch.object(imagery_mod, "_try_sunpy_fido_plate", side_effect=RuntimeError("VSO timeout")), \
+                 patch.object(imagery_mod, "_try_helioviewer_jp2_plate", return_value=(None, None, "offline")), \
                  patch.object(imagery_mod, "download_image", side_effect=fake_dl):
                 acquired, status = imagery_mod.acquire_solar_imagery(
                     Path(td) / "out",
@@ -99,6 +100,7 @@ class TestSunpySdoFallback(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             with patch.object(imagery_mod, "_check_sunpy_env", return_value=env), \
                  patch.object(imagery_mod, "_try_sunpy_fido_plate", side_effect=fake_blank_fido), \
+                 patch.object(imagery_mod, "_try_helioviewer_jp2_plate", return_value=(None, None, "offline")), \
                  patch.object(imagery_mod, "download_image", side_effect=fake_dl):
                 acquired, status = imagery_mod.acquire_solar_imagery(
                     Path(td) / "out",
@@ -302,6 +304,7 @@ class TestSunpySdoFallback(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             with patch.object(imagery_mod, "_check_sunpy_env", return_value=env), \
                  patch.object(imagery_mod, "_try_sunpy_fido_plate", side_effect=fake_fido_plate), \
+                 patch.object(imagery_mod, "_try_helioviewer_jp2_plate", return_value=(None, None, "offline")), \
                  patch.object(imagery_mod, "download_image", side_effect=fake_dl):
                 acquired, status = imagery_mod.acquire_solar_imagery(
                     Path(td) / "out",
@@ -355,3 +358,46 @@ class TestSunpySdoFallback(unittest.TestCase):
         self.assertEqual(hdr["CRPIX1"], 512.5)
         self.assertEqual(hdr["NAXIS1"], 1024)
         self.assertNotIn("HISTORY", hdr)
+
+    def test_solo_eui_fido_timeout_uses_helioviewer_jp2_fallback(self) -> None:
+        env = {
+            "sunpy_available": True,
+            "sunpy_version": "7.1.2",
+            "astropy_version": "6.1.0",
+            "fido_available": True,
+            "error": None,
+        }
+
+        def fake_hv_jp2(entry, dest_png, fits_cache_dir, timeout_seconds=20):
+            if entry["key"] == "solo_eui_fsi174":
+                _write_dummy_jpg(Path(dest_png))
+                Path(dest_png).write_bytes(Path(dest_png).read_bytes() + b"\x00" * 2048)
+                return "2026-12-04T18:10:00+00:00", "SunPy Map / Helioviewer JP2 (Quicklook)", None
+            return None, None, "offline"
+
+        def fake_dl(key, url, dest_path, timeout_seconds=20, network_enabled=True):
+            _write_dummy_jpg(Path(dest_path))
+            return _TinyJpegDownload(
+                ok=True,
+                path=Path(dest_path),
+                observation_time_utc="2026-12-04T18:15:00+00:00",
+                error=None,
+            )
+
+        with tempfile.TemporaryDirectory() as td:
+            with patch.object(imagery_mod, "_check_sunpy_env", return_value=env), \
+                 patch.object(imagery_mod, "_try_sunpy_fido_plate", side_effect=RuntimeError("SOAR timeout")), \
+                 patch.object(imagery_mod, "_try_helioviewer_jp2_plate", side_effect=fake_hv_jp2), \
+                 patch.object(imagery_mod, "download_image", side_effect=fake_dl):
+                acquired, status = imagery_mod.acquire_solar_imagery(
+                    Path(td) / "out",
+                    Path(td) / "fits",
+                    network_enabled=True,
+                    enable_sunpy=True,
+                    enable_stereo=False,
+                )
+
+        eui_174 = next(it for it in acquired if it["key"] == "solo_eui_fsi174")
+        self.assertEqual(eui_174["method"], "sunpy_helioviewer_jp2")
+        self.assertEqual(eui_174["source"], "SunPy Map / Helioviewer JP2 (Quicklook)")
+        self.assertEqual(status["helioviewer_jp2_count"], 1)

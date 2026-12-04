@@ -255,6 +255,10 @@ def build_interactive_chart_series(
         ha = raw_c.get("half_angle_deg") if isinstance(raw_c, dict) else getattr(raw_c, "half_angle_deg", None)
         note = raw_c.get("note") if isinstance(raw_c, dict) else getattr(raw_c, "note", "")
         act_id = raw_c.get("activity_id") if isinstance(raw_c, dict) else getattr(raw_c, "activity_id", "")
+        note_clean = " ".join(str(note or "").split())
+        if len(note_clean) > 160:
+            cut = note_clean.rfind(" ", 0, 161)
+            note_clean = f"{note_clean[:cut if cut >= 80 else 160].rstrip(' ,;:-')}..."
         cme_items.append({
             "t": ensure_utc(dt).isoformat(),
             "speed": round(sp, 1),
@@ -262,7 +266,7 @@ def build_interactive_chart_series(
             "earth_directed": bool(earth),
             "eta": ensure_utc(eta).isoformat() if eta is not None else None,
             "id": str(act_id or ""),
-            "note": str(note or "")[:140],
+            "note": note_clean,
         })
 
     # CME Arrival Windows & Speed vs Transit
