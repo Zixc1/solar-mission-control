@@ -47,9 +47,9 @@
       <a href="#solar-wind-section">Solar Wind</a>
       <a href="#events-section">Flares &amp; CMEs</a>
       <a href="#imagery-section">SDO &amp; SunPy</a>
+      <a href="#experimental-diagnostics">Diagnostics</a>
       <a href="#health-section">Data Health</a>
       <a href="#full-report-section">Full Report</a>
-      <a href="#experimental-diagnostics">Diagnostics</a>
       <a href="#main-content">Top</a>
     </div>
   </nav>
@@ -200,10 +200,22 @@
       {imagery_section}
     </section>
 
+    <section id="experimental-diagnostics" class="panel" aria-labelledby="exp-heading">
+      <div class="section-head">
+        <div class="head-title-row">
+          <h2 id="exp-heading">5. Experimental Diagnostics &amp; Science Context</h2>
+          {help_diagnostics}
+        </div>
+        <p>Coupling physics, shock screening, L1 sensitivity, storm analogs &amp; 9-system impact matrix</p>
+      </div>
+      <p class="disclaimer">Experimental diagnostics (ensemble spread = member disagreement, L1 sensitivity, and optional PSP/SunPy science context) do not alter operational risk weights.</p>
+      <div class="diagnostics-grid">{diagnostics_section}</div>
+    </section>
+
     <section id="health-section" class="panel" aria-labelledby="health-heading">
       <div class="section-head">
         <div class="head-title-row">
-          <h2 id="health-heading">5. Data Freshness &amp; Availability</h2>
+          <h2 id="health-heading">6. Data Freshness &amp; Availability</h2>
           {help_health}
         </div>
         <p>Unavailable inputs are never coerced to zero</p>
@@ -216,24 +228,12 @@
     <section id="full-report-section" class="panel" aria-labelledby="rep-heading">
       <div class="section-head">
         <div class="head-title-row">
-          <h2 id="rep-heading">6. Full Operational Text Report</h2>
+          <h2 id="rep-heading">7. Full Operational Text Report</h2>
           {help_full_report}
         </div>
         <p>Complete 14-section report, methodology, recommendations &amp; disclaimer</p>
       </div>
       {text_report_section}
-    </section>
-
-    <section id="experimental-diagnostics" class="panel" aria-labelledby="exp-heading">
-      <div class="section-head">
-        <div class="head-title-row">
-          <h2 id="exp-heading">7. Experimental Diagnostics &amp; Science Context</h2>
-          {help_diagnostics}
-        </div>
-        <p>Coupling physics, shock screening, L1 sensitivity, storm analogs &amp; 9-system impact matrix</p>
-      </div>
-      <p class="disclaimer">Experimental diagnostics (ensemble spread = member disagreement, L1 sensitivity, and optional PSP/SunPy science context) do not alter operational risk weights.</p>
-      <div class="diagnostics-grid">{diagnostics_section}</div>
     </section>
   </main>
 

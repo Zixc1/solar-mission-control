@@ -102,7 +102,7 @@
       sources: "NOAA SWPC 3-Day Forecast & Kp Forecast, Operational Nowcast Ensemble, Kyoto WDC."
     },
     diagnostics: {
-      title: "7. Experimental Diagnostics & Science Context",
+      title: "5. Experimental Diagnostics & Science Context",
       brief: "Real-time magnetopause standoff, auroral boundary, Newell/Akasofu/Boyle coupling, L1 shocks, storm analogs & 9-system impact matrix.",
       overview: "Provides physical context models derived from live L1 telemetry without altering the deterministic operational risk weights.",
       physics: [
@@ -184,7 +184,7 @@
       sources: "SunPy Fido (VSO/JSOC), NASA SDO GSFC Direct, ESA/NASA SOHO, STEREO-A, NOAA SWPC OVATION."
     },
     data_health: {
-      title: "5. Data Freshness & Availability Ledger",
+      title: "6. Data Freshness & Availability Ledger",
       brief: "Per-feed acquisition diagnostics showing provider, quality status, valid vs invalid sample counts, retrieval time, and errors.",
       overview: "Documents every HTTP/FITS ingestion call so operators can immediately verify telemetry freshness, rate limits, or upstream outages.",
       physics: [
@@ -206,7 +206,7 @@
       sources: "ReportLab PDF Builder, SnapshotStore Atomic Publisher."
     },
     full_report: {
-      title: "6. Full 14-Section Operational Text Report",
+      title: "7. Full 14-Section Operational Text Report",
       brief: "Complete archival plain-text operations report matching the PDF contents, methodology notes, and advisories.",
       overview: "Suitable for automated log ingestion, operational handover briefs, email distribution, and reproducible archival verification.",
       sources: "Solar Mission Control Text Report Renderer."

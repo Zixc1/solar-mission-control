@@ -371,5 +371,7 @@ class TestReportConsistency(unittest.TestCase):
         # 4. Component scoring explanation & methodology present
         self.assertIn("scoring-methodology", htm)
         self.assertIn("bento-comp-why", htm)
-        # 5. Experimental diagnostics moved to end after Full Report
-        self.assertLess(htm.index('id="full-report-section"'), htm.index('id="experimental-diagnostics"'))
+        # 5. Experimental diagnostics renders after Imagery and before Data Freshness & Full Report
+        self.assertLess(htm.index('id="imagery-section"'), htm.index('id="experimental-diagnostics"'))
+        self.assertLess(htm.index('id="experimental-diagnostics"'), htm.index('id="health-section"'))
+        self.assertLess(htm.index('id="health-section"'), htm.index('id="full-report-section"'))
