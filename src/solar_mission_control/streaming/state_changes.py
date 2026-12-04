@@ -28,6 +28,8 @@ def detect_state_changes(
         events.append((
             "risk_changed",
             {
+                "publication_id": current.publication_id,
+                "run_id": current.snapshot.run_id,
                 "level": cur_risk.get("level"),
                 "score": cur_risk.get("score"),
                 "available": cur_risk.get("available"),
@@ -37,5 +39,13 @@ def detect_state_changes(
     cur_src = (cur_risk.get("l1_source_policy") or {}).get("nowcast_source")
     prev_src = (prev_risk.get("l1_source_policy") or {}).get("nowcast_source")
     if previous is not None and cur_src != prev_src:
-        events.append(("l1_source_switched", {"from": prev_src, "to": cur_src}))
+        events.append((
+            "l1_source_switched",
+            {
+                "publication_id": current.publication_id,
+                "run_id": current.snapshot.run_id,
+                "from": prev_src,
+                "to": cur_src,
+            },
+        ))
     return events

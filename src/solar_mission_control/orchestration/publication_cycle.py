@@ -216,6 +216,7 @@ class PublicationCycle:
                         plates=plates.all(),
                         incidents=incidents_objs,
                         unavailable_plates=unavailable_items,
+                        publication_id=pub_id,
                     ),
                 )
                 reg.register_file("index_html", html_path)

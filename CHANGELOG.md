@@ -1,5 +1,14 @@
 # Changelog
 
+## 6.1.0 — Operational Reliability (2026-12-04)
+
+### Operational Qualification & Recovery Hardening
+- Added startup recovery in `SolarMissionControlApp` (`SnapshotStore.load_published_state()` + `cleanup_stale_staging()`) so restarts immediately restore `/ready`, `/api/snapshot`, and `/api/telemetry` from `published/current.json` and purge orphan staging directories.
+- Made `MigrationRunner.migrate()` strictly transactional (`BEGIN IMMEDIATE` + statement-level execution + `COMMIT`/`ROLLBACK`) instead of implicit-commit `executescript()`.
+- Enforced end-to-end `publication_id` consistency (`X-SMC-Publication-ID`, HTML `<meta name="smc-publication-id">` / `data-publication-id`, download form hidden field, release shortcut resolution, SSE state-change payloads, and GitHub Pages `data/dashboard.json`).
+- Added process RSS memory, active worker count, SQLite WAL+SHM footprint, stage job duration percentiles (`p50`/`p95`/`max`), and per-route API latency metrics to `MetricsRegistry` and `/metrics`.
+- Added automated operational reliability integration suite (`tests/integration/test_operational_reliability.py`) and executable qualification harness (`tools/run_v61_qualification.py`) producing `docs/operational_acceptance_v6_1.md`.
+
 ## 6.0.0 — Reproducible Operations (2026-11-25)
 
 ### Architecture & Provenance

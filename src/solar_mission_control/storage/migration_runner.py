@@ -6,7 +6,7 @@ import hashlib
 import json
 import sqlite3
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from solar_mission_control.core.clock import utcnow_iso
 from solar_mission_control.core.exceptions import MigrationError
@@ -55,6 +55,27 @@ def _load_migration_files(migrations_dir: Optional[Path] = None) -> Tuple[int, L
     return int(manifest["schema_version"]), entries
 
 
+def _split_sql_statements(sql: str) -> List[str]:
+    """Split a migration SQL script into individual statements for transactional execution."""
+    statements: List[str] = []
+    buf: List[str] = []
+    for line in sql.splitlines():
+        stripped = line.strip()
+        if not buf and (not stripped or stripped.startswith("--")):
+            continue
+        buf.append(line)
+        candidate = "\n".join(buf)
+        if sqlite3.complete_statement(candidate):
+            cleaned = candidate.strip()
+            if cleaned:
+                statements.append(cleaned)
+            buf = []
+    tail = "\n".join(buf).strip()
+    if tail:
+        statements.append(tail)
+    return statements
+
+
 class MigrationRunner:
     """Idempotent numbered SQLite migration runner with checksum verification."""
 
@@ -79,8 +100,12 @@ class MigrationRunner:
             ).fetchall()
             return [dict(r) for r in rows]
 
-    def migrate(self) -> List[str]:
-        """Apply all pending migrations idempotently and return newly applied migration IDs."""
+    def migrate(
+        self,
+        *,
+        on_before_commit: Optional[Callable[[int, str], None]] = None,
+    ) -> List[str]:
+        """Apply all pending migrations atomically and return newly applied migration IDs."""
         target_version, entries = _load_migration_files(self.migrations_dir)
         newly_applied: List[str] = []
 
@@ -108,18 +133,35 @@ class MigrationRunner:
                             f"Checksum mismatch on applied migration {mig_id} (v{version})"
                         )
                     continue
+                orig_iso = conn.isolation_level
                 try:
-                    conn.executescript(sql)
+                    conn.isolation_level = None
+                    conn.execute("BEGIN IMMEDIATE")
+                    for stmt in _split_sql_statements(sql):
+                        conn.execute(stmt)
                     conn.execute(
                         "INSERT INTO schema_migrations (version, migration_id, checksum, applied_at) VALUES (?, ?, ?, ?)",
                         (version, mig_id, checksum, utcnow_iso()),
                     )
                     conn.execute(f"PRAGMA user_version = {int(version)}")
-                    conn.commit()
+                    if on_before_commit is not None:
+                        on_before_commit(version, mig_id)
+                    conn.execute("COMMIT")
                     newly_applied.append(mig_id)
                 except sqlite3.Error as exc:
-                    conn.rollback()
+                    try:
+                        conn.execute("ROLLBACK")
+                    except sqlite3.Error:
+                        pass
                     raise MigrationError(f"Failed applying migration {mig_id}: {exc}") from exc
+                except Exception:
+                    try:
+                        conn.execute("ROLLBACK")
+                    except sqlite3.Error:
+                        pass
+                    raise
+                finally:
+                    conn.isolation_level = orig_iso
 
             if self.get_schema_version() < target_version and entries:
                 conn.execute(f"PRAGMA user_version = {int(target_version)}")

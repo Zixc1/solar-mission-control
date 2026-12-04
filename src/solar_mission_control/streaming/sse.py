@@ -16,6 +16,7 @@ def iter_sse_chunks(
     last_event_id: Optional[str] = None,
     heartbeat_seconds: float = 15.0,
     max_events: Optional[int] = None,
+    snapshot_only: bool = False,
 ) -> Iterator[bytes]:
     """Yield UTF-8 encoded SSE frames with backlog replay and clean subscription cleanup."""
     q, backlog = bus.subscribe(last_event_id=last_event_id)
@@ -30,6 +31,9 @@ def iter_sse_chunks(
             sent += 1
             if max_events is not None and sent >= max_events:
                 return
+
+        if snapshot_only:
+            return
 
         while True:
             if max_events is not None and sent >= max_events:

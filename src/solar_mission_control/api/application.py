@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Dict, Mapping, Optional, Tuple
 
@@ -29,7 +30,7 @@ from solar_mission_control.api.routes import (
     handle_verification_json,
 )
 from solar_mission_control.api.security_headers import build_security_headers
-from solar_mission_control.api.static_artifacts import resolve_published_artifact
+from solar_mission_control.api.static_artifacts import resolve_published_artifact_with_publication
 from solar_mission_control.core.exceptions import SecurityPolicyError
 from solar_mission_control.streaming.sse import iter_sse_chunks
 
@@ -47,11 +48,14 @@ class MissionControlRouter:
         headers: Mapping[str, str],
         content_length: int = 0,
     ) -> HttpResponse:
+        t0 = time.perf_counter()
         self.deps.metrics.inc("http_requests_total")
         sec_headers = build_security_headers(
             cors_origin=self.deps.config.service.cors_origin,
             sensitive=True,
         )
+        route_label = "invalid"
+        artifact_pub_id: Optional[str] = None
         try:
             canonical = validate_and_canonicalize_path(
                 raw_target, max_path_length=self.deps.config.service.max_path_length
@@ -59,10 +63,13 @@ class MissionControlRouter:
             validate_content_length(content_length, max_body_bytes=self.deps.config.service.max_request_body_bytes)
         except SecurityPolicyError as exc:
             code = 414 if str(exc).startswith("414") else (413 if str(exc).startswith("413") else 400)
+            self.deps.metrics.observe_api_latency(route_label, (time.perf_counter() - t0) * 1000.0)
             return error_response(code, str(exc), headers=sec_headers)
 
+        route_label = canonical
         auth_ok = is_authenticated(headers, self.deps.config.service.api_token)
         if not is_authorized(canonical, method, auth_ok, self.deps.config):
+            self.deps.metrics.observe_api_latency(route_label, (time.perf_counter() - t0) * 1000.0)
             return error_response(401, "Unauthorized: valid bearer token required", headers=sec_headers)
 
         if canonical in {"/health", "/api/health"}:
@@ -96,10 +103,17 @@ class MissionControlRouter:
             resp = handle_metrics(self.deps)
         elif canonical == "/events":
             last_id = {k.lower(): v for k, v in headers.items()}.get("last-event-id")
-            chunks = list(iter_sse_chunks(self.deps.event_bus, last_event_id=last_id, heartbeat_seconds=0.05, max_events=0))
+            chunks = list(
+                iter_sse_chunks(
+                    self.deps.event_bus,
+                    last_event_id=last_id,
+                    heartbeat_seconds=0.05,
+                    snapshot_only=True,
+                )
+            )
             resp = HttpResponse(status=200, body=b"".join(chunks), content_type="text/event-stream; charset=utf-8")
         else:
-            status_code, file_path, mime = resolve_published_artifact(
+            status_code, file_path, mime, artifact_pub_id = resolve_published_artifact_with_publication(
                 self.deps.artifact_policy, canonical, authenticated=auth_ok
             )
             if status_code != 200 or file_path is None:
@@ -111,9 +125,13 @@ class MissionControlRouter:
             cors_origin=self.deps.config.service.cors_origin,
             sensitive=canonical.startswith("/api/") or canonical in {"/events", "/metrics"},
         )
+        pub_id = artifact_pub_id or (self.deps.published_state.publication_id if self.deps.published_state is not None else None)
+        if pub_id:
+            merged["X-SMC-Publication-ID"] = pub_id
         if resp.headers:
             merged.update(resp.headers)
         resp.headers = merged
+        self.deps.metrics.observe_api_latency(route_label, (time.perf_counter() - t0) * 1000.0)
         return resp
 
 
@@ -156,6 +174,8 @@ class MissionControlHTTPServer:
                     self.send_response(200)
                     for hk, hv in build_security_headers(cors_origin=deps.config.service.cors_origin, sensitive=True).items():
                         self.send_header(hk, hv)
+                    if deps.published_state is not None:
+                        self.send_header("X-SMC-Publication-ID", deps.published_state.publication_id)
                     self.send_header("Content-Type", "text/event-stream; charset=utf-8")
                     self.send_header("Connection", "close")
                     self.end_headers()
@@ -213,9 +233,13 @@ def create_fastapi_app(deps: ApiDependencies) -> object:
     async def catch_all(request: Request, full_path: str) -> Response:
         if request.url.path == "/events":
             last_id = request.headers.get("Last-Event-ID")
+            sse_headers = {}
+            if deps.published_state is not None:
+                sse_headers["X-SMC-Publication-ID"] = deps.published_state.publication_id
             return StreamingResponse(
                 iter_sse_chunks(deps.event_bus, last_event_id=last_id),
                 media_type="text/event-stream",
+                headers=sse_headers,
             )
         clen = int(request.headers.get("content-length") or 0)
         res = router.dispatch(request.method, str(request.url.path), dict(request.headers), clen)

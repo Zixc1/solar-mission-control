@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-VERSION = "6.0.0"
-RELEASE_NAME = "Reproducible Operations"
+VERSION = "6.1.0"
+RELEASE_NAME = "Operational Reliability"
 SCHEMA_VERSION = 5
 AUTHOR = "Ahmed.A.E"
 CONTACT = "ahmed.abdo@science.tanta.edu.eg"

@@ -98,10 +98,15 @@ def build_standalone() -> Dict[str, object]:
     b64 = base64.b64encode(zip_bytes).decode("ascii")
     chunks = "\n".join(f'    "{b64[i:i+100]}"' for i in range(0, len(b64), 100))
 
+    import re as _re
+    ver_file = src_pkg / "version.py"
+    ver_match = _re.search(r'^VERSION\s*=\s*"([^"]+)"', ver_file.read_text(encoding="utf-8"), _re.MULTILINE)
+    pkg_version = ver_match.group(1) if ver_match else "6.1.0"
+
     license_text = license_path.read_text(encoding="utf-8").strip() if license_path.is_file() else ""
     out_py = RUNNER_TEMPLATE.format(
         license_text=license_text,
-        version="6.0.0",
+        version=pkg_version,
         zip_sha256=zip_sha,
         b64_chunks=chunks,
     )
@@ -110,7 +115,7 @@ def build_standalone() -> Dict[str, object]:
     bundle_sha = hashlib.sha256(bundle_path.read_bytes()).hexdigest()
 
     manifest = {
-        "version": "6.0.0",
+        "version": pkg_version,
         "built_at": datetime.now(timezone.utc).isoformat(),
         "bundle_file": "dist/solar_mission_control.py",
         "bundle_sha256": bundle_sha,

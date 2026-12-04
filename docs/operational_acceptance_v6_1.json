@@ -1,0 +1,524 @@
+{
+  "version": "6.1.0",
+  "release_name": "Operational Reliability",
+  "generated_at": "2026-12-04T15:21:24.799567+00:00",
+  "environment": {
+    "platform": "Windows-11-10.0.26300-SP0",
+    "python": "3.12.10"
+  },
+  "overall_passed": true,
+  "soak": {
+    "passed": true,
+    "cycles_completed": 16,
+    "upstream_http_hits": 368,
+    "webhooks_delivered": 3,
+    "sse_events_captured": 20,
+    "http_errors": [],
+    "records": [
+      {
+        "cycle": 1,
+        "regime": "quiet",
+        "run_id": "run-soak-001-quiet",
+        "publication_id": "pub-20260510T120000Z-run-soak-001-quiet",
+        "risk_level": "NOMINAL",
+        "risk_score": 17.9,
+        "rss_mb": 368.29,
+        "tracemalloc_mb": 40.38,
+        "tracemalloc_peak_mb": 63.41,
+        "db_kb": 308.0,
+        "threads": 4,
+        "transitions": 0
+      },
+      {
+        "cycle": 2,
+        "regime": "quiet",
+        "run_id": "run-soak-002-quiet",
+        "publication_id": "pub-20260510T120500Z-run-soak-002-quiet",
+        "risk_level": "NOMINAL",
+        "risk_score": 17.9,
+        "rss_mb": 411.34,
+        "tracemalloc_mb": 48.65,
+        "tracemalloc_peak_mb": 71.97,
+        "db_kb": 360.0,
+        "threads": 4,
+        "transitions": 0
+      },
+      {
+        "cycle": 3,
+        "regime": "quiet",
+        "run_id": "run-soak-003-quiet",
+        "publication_id": "pub-20260510T121000Z-run-soak-003-quiet",
+        "risk_level": "NOMINAL",
+        "risk_score": 17.9,
+        "rss_mb": 415.78,
+        "tracemalloc_mb": 47.94,
+        "tracemalloc_peak_mb": 71.97,
+        "db_kb": 440.0,
+        "threads": 4,
+        "transitions": 0
+      },
+      {
+        "cycle": 4,
+        "regime": "quiet",
+        "run_id": "run-soak-004-quiet",
+        "publication_id": "pub-20260510T121500Z-run-soak-004-quiet",
+        "risk_level": "NOMINAL",
+        "risk_score": 17.9,
+        "rss_mb": 401.82,
+        "tracemalloc_mb": 41.25,
+        "tracemalloc_peak_mb": 71.97,
+        "db_kb": 492.0,
+        "threads": 4,
+        "transitions": 0
+      },
+      {
+        "cycle": 5,
+        "regime": "elevated",
+        "run_id": "run-soak-005-elevated",
+        "publication_id": "pub-20260510T122000Z-run-soak-005-elevated",
+        "risk_level": "MODERATE",
+        "risk_score": 43.6,
+        "rss_mb": 407.54,
+        "tracemalloc_mb": 40.49,
+        "tracemalloc_peak_mb": 71.97,
+        "db_kb": 548.0,
+        "threads": 4,
+        "transitions": 1
+      },
+      {
+        "cycle": 6,
+        "regime": "elevated",
+        "run_id": "run-soak-006-elevated",
+        "publication_id": "pub-20260510T122500Z-run-soak-006-elevated",
+        "risk_level": "MODERATE",
+        "risk_score": 43.6,
+        "rss_mb": 399.91,
+        "tracemalloc_mb": 35.61,
+        "tracemalloc_peak_mb": 71.97,
+        "db_kb": 612.0,
+        "threads": 4,
+        "transitions": 0
+      },
+      {
+        "cycle": 7,
+        "regime": "elevated",
+        "run_id": "run-soak-007-elevated",
+        "publication_id": "pub-20260510T123000Z-run-soak-007-elevated",
+        "risk_level": "MODERATE",
+        "risk_score": 43.6,
+        "rss_mb": 436.18,
+        "tracemalloc_mb": 49.72,
+        "tracemalloc_peak_mb": 73.05,
+        "db_kb": 660.0,
+        "threads": 4,
+        "transitions": 0
+      },
+      {
+        "cycle": 8,
+        "regime": "elevated",
+        "run_id": "run-soak-008-elevated",
+        "publication_id": "pub-20260510T123500Z-run-soak-008-elevated",
+        "risk_level": "MODERATE",
+        "risk_score": 43.6,
+        "rss_mb": 423.69,
+        "tracemalloc_mb": 47.68,
+        "tracemalloc_peak_mb": 73.05,
+        "db_kb": 716.0,
+        "threads": 4,
+        "transitions": 0
+      },
+      {
+        "cycle": 9,
+        "regime": "G3_storm",
+        "run_id": "run-soak-009-G3_storm",
+        "publication_id": "pub-20260510T124000Z-run-soak-009-G3_storm",
+        "risk_level": "HIGH",
+        "risk_score": 76.3,
+        "rss_mb": 415.29,
+        "tracemalloc_mb": 45.31,
+        "tracemalloc_peak_mb": 73.05,
+        "db_kb": 776.0,
+        "threads": 4,
+        "transitions": 1
+      },
+      {
+        "cycle": 10,
+        "regime": "G3_storm",
+        "run_id": "run-soak-010-G3_storm",
+        "publication_id": "pub-20260510T124500Z-run-soak-010-G3_storm",
+        "risk_level": "HIGH",
+        "risk_score": 76.3,
+        "rss_mb": 411.9,
+        "tracemalloc_mb": 42.99,
+        "tracemalloc_peak_mb": 73.05,
+        "db_kb": 840.0,
+        "threads": 4,
+        "transitions": 0
+      },
+      {
+        "cycle": 11,
+        "regime": "G3_storm",
+        "run_id": "run-soak-011-G3_storm",
+        "publication_id": "pub-20260510T125000Z-run-soak-011-G3_storm",
+        "risk_level": "HIGH",
+        "risk_score": 76.3,
+        "rss_mb": 404.78,
+        "tracemalloc_mb": 38.04,
+        "tracemalloc_peak_mb": 73.05,
+        "db_kb": 892.0,
+        "threads": 4,
+        "transitions": 0
+      },
+      {
+        "cycle": 12,
+        "regime": "G3_storm",
+        "run_id": "run-soak-012-G3_storm",
+        "publication_id": "pub-20260510T125500Z-run-soak-012-G3_storm",
+        "risk_level": "HIGH",
+        "risk_score": 76.3,
+        "rss_mb": 402.52,
+        "tracemalloc_mb": 36.91,
+        "tracemalloc_peak_mb": 73.05,
+        "db_kb": 984.0,
+        "threads": 4,
+        "transitions": 0
+      },
+      {
+        "cycle": 13,
+        "regime": "recovery",
+        "run_id": "run-soak-013-recovery",
+        "publication_id": "pub-20260510T130000Z-run-soak-013-recovery",
+        "risk_level": "ELEVATED",
+        "risk_score": 22.8,
+        "rss_mb": 438.69,
+        "tracemalloc_mb": 51.57,
+        "tracemalloc_peak_mb": 74.9,
+        "db_kb": 1040.0,
+        "threads": 4,
+        "transitions": 1
+      },
+      {
+        "cycle": 14,
+        "regime": "recovery",
+        "run_id": "run-soak-014-recovery",
+        "publication_id": "pub-20260510T130500Z-run-soak-014-recovery",
+        "risk_level": "ELEVATED",
+        "risk_score": 22.8,
+        "rss_mb": 420.32,
+        "tracemalloc_mb": 44.18,
+        "tracemalloc_peak_mb": 74.9,
+        "db_kb": 1100.0,
+        "threads": 4,
+        "transitions": 0
+      },
+      {
+        "cycle": 15,
+        "regime": "recovery",
+        "run_id": "run-soak-015-recovery",
+        "publication_id": "pub-20260510T131000Z-run-soak-015-recovery",
+        "risk_level": "ELEVATED",
+        "risk_score": 22.8,
+        "rss_mb": 425.02,
+        "tracemalloc_mb": 45.87,
+        "tracemalloc_peak_mb": 74.9,
+        "db_kb": 1164.0,
+        "threads": 4,
+        "transitions": 0
+      },
+      {
+        "cycle": 16,
+        "regime": "recovery",
+        "run_id": "run-soak-016-recovery",
+        "publication_id": "pub-20260510T131500Z-run-soak-016-recovery",
+        "risk_level": "ELEVATED",
+        "risk_score": 22.8,
+        "rss_mb": 416.12,
+        "tracemalloc_mb": 34.93,
+        "tracemalloc_peak_mb": 74.9,
+        "db_kb": 1208.0,
+        "threads": 4,
+        "transitions": 0
+      }
+    ],
+    "budgets": {
+      "peak_rss_mb": {
+        "measured": 438.69,
+        "budget": "0 < RSS <= 512.0 MB",
+        "passed": true
+      },
+      "steady_state_rss_growth_mb": {
+        "measured": 4.78,
+        "budget": "<= 96.0 MB",
+        "passed": true
+      },
+      "thread_delta": {
+        "measured": 1,
+        "budget": "<= 2",
+        "passed": true
+      },
+      "sse_subscriber_leak": {
+        "measured": 0,
+        "budget": "== 0",
+        "passed": true
+      },
+      "sse_events_captured": {
+        "measured": 20,
+        "budget": ">= 16",
+        "passed": true
+      },
+      "db_growth_kb_per_cycle": {
+        "measured": 60.0,
+        "budget": "<= 512.0 KB/cycle",
+        "passed": true
+      },
+      "db_integrity_ok": {
+        "measured": true,
+        "budget": "== True",
+        "passed": true
+      },
+      "core_pipeline_p95_ms": {
+        "measured": 254.679,
+        "budget": "<= 2000.0 ms",
+        "passed": true
+      },
+      "full_cycle_p95_ms": {
+        "measured": 18043.9,
+        "budget": "<= 30000.0 ms",
+        "passed": true
+      },
+      "api_get_p95_ms": {
+        "measured": 20.365,
+        "budget": "<= 250.0 ms",
+        "passed": true
+      },
+      "http_errors": {
+        "measured": 0,
+        "budget": "== 0",
+        "passed": true
+      }
+    },
+    "job_duration_ms": {
+      "acquisition_core": {
+        "count": 16,
+        "last_ms": 198.3,
+        "p50_ms": 195.301,
+        "p95_ms": 200.886,
+        "max_ms": 214.249
+      },
+      "assessment": {
+        "count": 16,
+        "last_ms": 40.256,
+        "p50_ms": 41.251,
+        "p95_ms": 42.682,
+        "max_ms": 44.077
+      },
+      "forecast": {
+        "count": 16,
+        "last_ms": 0.87,
+        "p50_ms": 10.068,
+        "p95_ms": 11.111,
+        "max_ms": 11.795
+      },
+      "publication": {
+        "count": 16,
+        "last_ms": 16985.891,
+        "p50_ms": 17140.653,
+        "p95_ms": 17796.061,
+        "max_ms": 20272.727
+      },
+      "full_cycle": {
+        "count": 16,
+        "last_ms": 17226.374,
+        "p50_ms": 17389.196,
+        "p95_ms": 18043.9,
+        "max_ms": 20537.33
+      }
+    },
+    "api_latency_ms": {
+      "count": 176,
+      "last_ms": 0.268,
+      "p50_ms": 5.413,
+      "p95_ms": 20.365,
+      "max_ms": 63.412
+    },
+    "soak_db_path": "C:\\Users\\ahmed\\AppData\\Local\\Temp\\smc_v61_qual_p0hxle02\\soak_rt\\private\\databases\\telemetry.db",
+    "soak_backup_path": "C:\\Users\\ahmed\\AppData\\Local\\Temp\\smc_v61_qual_p0hxle02\\soak_backup.db",
+    "selected_run_ids": [
+      "run-soak-001-quiet",
+      "run-soak-009-G3_storm",
+      "run-soak-016-recovery"
+    ]
+  },
+  "recovery": {
+    "passed": true,
+    "exercises": [
+      {
+        "name": "kill_during_acquisition",
+        "child_pid": 7184,
+        "kill_rc": 1,
+        "db_integrity_ok": true,
+        "recovered_publication_id": "pub-20260510T120000Z-run-acq-base",
+        "passed": true
+      },
+      {
+        "name": "kill_during_migration",
+        "child_pid": 13620,
+        "kill_rc": 1,
+        "pre_restart_schema_version": 2,
+        "post_restart_schema_version": 5,
+        "reapplied_migrations": [
+          "0003_forecast_issuance",
+          "0004_incidents_and_deliveries",
+          "0005_publication_manifests"
+        ],
+        "db_integrity_ok": true,
+        "passed": true
+      },
+      {
+        "name": "kill_during_publication",
+        "child_pid": 24592,
+        "kill_rc": 1,
+        "stale_staging_cleaned": 1,
+        "recovered_publication_id": "pub-good",
+        "killed_release_absent": true,
+        "passed": true
+      }
+    ]
+  },
+  "backup_restore": {
+    "passed": true,
+    "backup_sha256": "6aaa7bc6cba49b02e81f0f80f1a0de81acb5d1523c09fb177822f4bb329f080e",
+    "restored_integrity_ok": true,
+    "replays": [
+      {
+        "run_id": "run-soak-001-quiet",
+        "source_hash": "cc9ea4ad1d05b8bfc903bacea96a684343727310eaa8ed4e5a70c6b2a293156d",
+        "restored_hash": "cc9ea4ad1d05b8bfc903bacea96a684343727310eaa8ed4e5a70c6b2a293156d",
+        "identical_hash": true,
+        "network_access": false
+      },
+      {
+        "run_id": "run-soak-009-G3_storm",
+        "source_hash": "b05cec282a682985229b42436da872881f15b020b7e94e11fff67d69238fdf46",
+        "restored_hash": "b05cec282a682985229b42436da872881f15b020b7e94e11fff67d69238fdf46",
+        "identical_hash": true,
+        "network_access": false
+      },
+      {
+        "run_id": "run-soak-016-recovery",
+        "source_hash": "aaa678e28b9354f4fbc65797dacd544ec32fef2b9e6493fc10b214f809cc2786",
+        "restored_hash": "aaa678e28b9354f4fbc65797dacd544ec32fef2b9e6493fc10b214f809cc2786",
+        "identical_hash": true,
+        "network_access": false
+      }
+    ]
+  },
+  "distribution_parity": {
+    "passed": true,
+    "bundle_sha256": "bd030306be74891031aeaf2e2eff7fd8d93dc3a950e2f0a4a8e08f0c461ffa40",
+    "standalone_isolated_import_ok": true,
+    "standalone_origin": "C:\\Users\\ahmed\\AppData\\Local\\Temp\\smc_standalone_6.1.0_8ef01b9b768c\\solar_mission_control\\reporting\\html_report.py",
+    "scenario_parity": [
+      {
+        "scenario": "alert_channel_failure",
+        "package_hash": "2fd3f4ad664935d2b237c02da22ca2b93b7f42b1e8da554ec5897a725db1a85b",
+        "standalone_hash": "2fd3f4ad664935d2b237c02da22ca2b93b7f42b1e8da554ec5897a725db1a85b",
+        "equal": true
+      },
+      {
+        "scenario": "donki_outage",
+        "package_hash": "2fd3f4ad664935d2b237c02da22ca2b93b7f42b1e8da554ec5897a725db1a85b",
+        "standalone_hash": "2fd3f4ad664935d2b237c02da22ca2b93b7f42b1e8da554ec5897a725db1a85b",
+        "equal": true
+      },
+      {
+        "scenario": "goes_partial_channels",
+        "package_hash": "fdc906b6868da4d5275b601ce00f9f0b80c26167bff2dff997e32c4c488cad85",
+        "standalone_hash": "fdc906b6868da4d5275b601ce00f9f0b80c26167bff2dff997e32c4c488cad85",
+        "equal": true
+      },
+      {
+        "scenario": "l1_source_switch",
+        "package_hash": "0098b4896edbf84329062eb49a8c5ace7f7a626c46fedb5a404f8f06c1340c2b",
+        "standalone_hash": "0098b4896edbf84329062eb49a8c5ace7f7a626c46fedb5a404f8f06c1340c2b",
+        "equal": true
+      },
+      {
+        "scenario": "late_observation_revision",
+        "package_hash": "2fd3f4ad664935d2b237c02da22ca2b93b7f42b1e8da554ec5897a725db1a85b",
+        "standalone_hash": "2fd3f4ad664935d2b237c02da22ca2b93b7f42b1e8da554ec5897a725db1a85b",
+        "equal": true
+      },
+      {
+        "scenario": "nominal",
+        "package_hash": "2fd3f4ad664935d2b237c02da22ca2b93b7f42b1e8da554ec5897a725db1a85b",
+        "standalone_hash": "2fd3f4ad664935d2b237c02da22ca2b93b7f42b1e8da554ec5897a725db1a85b",
+        "equal": true
+      },
+      {
+        "scenario": "stale_required_inputs",
+        "package_hash": "d5d045139cb66da17bcf461f6da120af9a912af6dc8223ce2a3062bab1beaa25",
+        "standalone_hash": "d5d045139cb66da17bcf461f6da120af9a912af6dc8223ce2a3062bab1beaa25",
+        "equal": true
+      }
+    ],
+    "render_parity": [
+      {
+        "artifact": "snapshot_content_hash",
+        "package_hash": "517e7920adf6b24bc2b40171f97167b1746d45003454531806c8f53286a5cbcf",
+        "standalone_hash": "517e7920adf6b24bc2b40171f97167b1746d45003454531806c8f53286a5cbcf",
+        "equal": true
+      },
+      {
+        "artifact": "report_txt_sha256",
+        "package_hash": "673f5e9dfc82a1a03bc40b07e64b3d1d82d4dac00c5ea0b5ef89a6791f5fc014",
+        "standalone_hash": "673f5e9dfc82a1a03bc40b07e64b3d1d82d4dac00c5ea0b5ef89a6791f5fc014",
+        "equal": true
+      },
+      {
+        "artifact": "index_html_sha256",
+        "package_hash": "6217e6a55aae2e9ba1fa036e2d8cc2d05ba317c93fc796c173bd22fad7f71e6c",
+        "standalone_hash": "6217e6a55aae2e9ba1fa036e2d8cc2d05ba317c93fc796c173bd22fad7f71e6c",
+        "equal": true
+      },
+      {
+        "artifact": "series_sha256",
+        "package_hash": "582b8663f7c7067b8b25bc9cbe1dfa4224e4dfc4429e48e28a76c4e55bd36791",
+        "standalone_hash": "582b8663f7c7067b8b25bc9cbe1dfa4224e4dfc4429e48e28a76c4e55bd36791",
+        "equal": true
+      }
+    ]
+  },
+  "publication_consistency": {
+    "passed": true,
+    "publications": [
+      {
+        "publication_id": "pub-20260510T121000Z-run-pcons-1",
+        "api_ok": true,
+        "dashboard_ok": true,
+        "downloads_ok": true,
+        "sse_ok": true,
+        "pages_export_ok": true,
+        "passed": true
+      },
+      {
+        "publication_id": "pub-20260510T122000Z-run-pcons-2",
+        "api_ok": true,
+        "dashboard_ok": true,
+        "downloads_ok": true,
+        "sse_ok": true,
+        "pages_export_ok": true,
+        "passed": true
+      },
+      {
+        "publication_id": "pub-20260510T123000Z-run-pcons-3",
+        "api_ok": true,
+        "dashboard_ok": true,
+        "downloads_ok": true,
+        "sse_ok": true,
+        "pages_export_ok": true,
+        "passed": true
+      }
+    ]
+  }
+}

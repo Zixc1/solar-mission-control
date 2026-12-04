@@ -17,6 +17,7 @@ Built around strict data-contract validation, SQLite WAL persistence, verifiable
 - **Immutable Provenance & Reproducibility**: Every snapshot, forecast, alert, and diagnostic figure is stamped with source attribution, schema version, and UTC timestamps backed by formal JSON Schemas ([Data Contracts](docs/data_contracts.md), [Provenance](docs/provenance.md)).
 - **Strict Content Security Policy (CSP)**: Generated dashboards enforce `script-src 'self'` with zero inline executable `<script>` blocks and zero `on*=` event handlers ([Security Model](docs/security.md)).
 - **Operational vs. Experimental Separation**: Verified NOAA/NASA operational metrics are cleanly isolated from experimental diagnostics ([Experimental Diagnostics](docs/experimental_diagnostics.md)).
+- **v6.1 Operational Reliability Qualification**: Verified via sustained soak testing, resource/latency budgets, real subprocess kill-recovery exercises, backup/restore replay parity, package-vs-standalone parity, and cross-surface publication ID consistency ([Operational Acceptance Report](docs/operational_acceptance_v6_1.md), `python tools/run_v61_qualification.py`).
 
 ---
 

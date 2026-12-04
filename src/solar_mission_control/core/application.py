@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import threading
 import time
 import uuid
 from pathlib import Path
@@ -18,7 +19,11 @@ from solar_mission_control.core.logging_config import configure_logging
 from solar_mission_control.domain.snapshots import PublishedState
 from solar_mission_control.nowcasting.model_registry import ModelRegistry
 from solar_mission_control.nowcasting.service import NowcastingService
-from solar_mission_control.observability.metrics import MetricsRegistry
+from solar_mission_control.observability.metrics import (
+    MetricsRegistry,
+    get_database_footprint_bytes,
+    get_process_memory_rss_bytes,
+)
 from solar_mission_control.orchestration.acquisition_cycle import AcquiredTelemetry, AcquisitionCycle
 from solar_mission_control.orchestration.assessment_cycle import AssessmentCycle
 from solar_mission_control.orchestration.forecast_cycle import ForecastCycle
@@ -122,7 +127,9 @@ class SolarMissionControlApp:
             event_bus=self.event_bus,
         )
         self.replay_engine = ReplayEngine(self.config, self.model_registry)
-        self.published_state: Optional[PublishedState] = None
+        self.recovered_stale_staging_count: int = self.snapshot_store.cleanup_stale_staging()
+        self.published_state: Optional[PublishedState] = self.snapshot_store.load_published_state()
+        self._api_deps_list: list[ApiDependencies] = []
         self.last_acquired: Optional[AcquiredTelemetry] = None
 
     def _init_runtime_tree(self) -> None:
@@ -139,19 +146,28 @@ class SolarMissionControlApp:
         run_id: Optional[str] = None,
     ) -> tuple[PublishedState, Dict[str, Any]]:
         rid = run_id or f"run-{utcnow().strftime('%Y%m%dT%H%M%SZ')}-{uuid.uuid4().hex[:8]}"
+        cycle_t0 = time.perf_counter()
         core_t0 = time.monotonic()
+        t_acq0 = time.perf_counter()
         acquired = self.acquisition_cycle.run_core()
+        self.metrics.observe_job_duration("acquisition_core", (time.perf_counter() - t_acq0) * 1000.0)
         if include_science_context:
+            t_sci0 = time.perf_counter()
             ctx, plates = self.acquisition_cycle.run_science_context(
                 active_regions=acquired.active_regions,
             )
+            self.metrics.observe_job_duration("acquisition_science", (time.perf_counter() - t_sci0) * 1000.0)
             if self.acquisition_cycle.network_enabled and (time.monotonic() - core_t0) >= 30.0:
+                t_refresh0 = time.perf_counter()
                 acquired = self.acquisition_cycle.run_core()
+                self.metrics.observe_job_duration("acquisition_core", (time.perf_counter() - t_refresh0) * 1000.0)
             acquired.science_context = ctx
             acquired.imagery_plates = plates
             acquired.unavailable_plates = list(ctx.get("unavailable_plates") or [])
         self.last_acquired = acquired
-        return self.assess_and_publish(acquired, run_id=rid, dry_run_alerts=dry_run_alerts)
+        res = self.assess_and_publish(acquired, run_id=rid, dry_run_alerts=dry_run_alerts)
+        self.metrics.observe_job_duration("full_cycle", (time.perf_counter() - cycle_t0) * 1000.0)
+        return res
 
     def assess_and_publish(
         self,
@@ -160,8 +176,15 @@ class SolarMissionControlApp:
         run_id: str,
         dry_run_alerts: bool = False,
     ) -> tuple[PublishedState, Dict[str, Any]]:
+        t_assess0 = time.perf_counter()
         assessed = self.assessment_cycle.run(acquired)
+        self.metrics.observe_job_duration("assessment", (time.perf_counter() - t_assess0) * 1000.0)
+
+        t_fc0 = time.perf_counter()
         nowcast = self.forecast_cycle.run(acquired, assessed)
+        self.metrics.observe_job_duration("forecast", (time.perf_counter() - t_fc0) * 1000.0)
+
+        t_pub0 = time.perf_counter()
         published, alerts = self.publication_cycle.publish(
             run_id=run_id,
             acquired=acquired,
@@ -170,7 +193,15 @@ class SolarMissionControlApp:
             previous_state=self.published_state,
             dry_run_alerts=dry_run_alerts,
         )
+        self.metrics.observe_job_duration("publication", (time.perf_counter() - t_pub0) * 1000.0)
+        self.metrics.update_resource_gauges(
+            memory_rss_bytes=get_process_memory_rss_bytes(),
+            active_workers=threading.active_count(),
+            database_size_bytes=get_database_footprint_bytes(self.telemetry_db.path),
+        )
         self.published_state = published
+        for deps in self._api_deps_list:
+            deps.published_state = published
         return published, alerts
 
     def build_api_dependencies(self) -> ApiDependencies:
@@ -178,7 +209,7 @@ class SolarMissionControlApp:
             pub, _ = self.run_cycle(include_science_context=False)
             return pub
 
-        return ApiDependencies(
+        deps = ApiDependencies(
             config=self.config,
             database=self.telemetry_db,
             event_bus=self.event_bus,
@@ -187,6 +218,8 @@ class SolarMissionControlApp:
             published_state=self.published_state,
             recompute_callback=_recompute,
         )
+        self._api_deps_list.append(deps)
+        return deps
 
     def create_http_server(self) -> MissionControlHTTPServer:
         return MissionControlHTTPServer(self.build_api_dependencies())

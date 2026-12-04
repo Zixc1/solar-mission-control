@@ -950,6 +950,7 @@ def render_html_dashboard(
     report_download_file: str = "solar_mission_control_report.pdf",
     unavailable_plates: Sequence[Dict[str, Any]] = (),
     rebuild_workflow_url: Optional[str] = None,
+    publication_id: Optional[str] = None,
 ) -> str:
     """Render HTML operational dashboard directly from one immutable ReportSnapshot."""
     snap = snapshot.to_dict() if isinstance(snapshot, ReportSnapshot) else unfreeze_value(snapshot)
@@ -1294,6 +1295,7 @@ def render_html_dashboard(
             f'    <input type="hidden" name="subject" value="Solar Mission Control full report download">\n'
             f'    <input type="hidden" name="recipient_reference" value="ahmed.abdo@science.tanta.edu.eg">\n'
             f'    <input type="hidden" name="report_file" value="{file_esc}">\n'
+            f'    <input type="hidden" name="publication_id" value="{_esc(publication_id or "")}">\n'
             f'    <input type="text" name="company" tabindex="-1" autocomplete="off" class="sr-honeypot" aria-hidden="true">\n'
             f'    <div class="form-actions">\n'
             f'      <button id="download-submit" type="submit" class="btn-primary">Record Email &amp; Download PDF</button>\n'
@@ -1348,6 +1350,7 @@ def render_html_dashboard(
         static_telemetry_json=static_telemetry_json,
         chart_data_json=chart_data_json,
         run_id=_esc(snap.get("run_id")),
+        publication_id=_esc(publication_id or ""),
         help_kpi_ribbon=_help_btn("kpi_ribbon", "Live Space Weather Telemetry Ribbon"),
         help_risk_monitor=_help_btn("risk_monitor", "Live Operational Risk Monitor"),
         help_alerts_feed=_help_btn("alerts_feed", "Alerts & Event Feed"),

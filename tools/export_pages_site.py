@@ -162,6 +162,7 @@ def export_pages_site(published_dir: str | Path, out_dir: str | Path) -> Path:
     evs = snapshot.get("events") or {}
     dashboard_data = json_safe_value({
         "schema_version": snapshot.get("schema_version", "6.0"),
+        "publication_id": pointer.get("publication_id"),
         "generated_at": snapshot.get("generated_at"),
         "run_id": snapshot.get("run_id"),
         "risk": snapshot.get("risk"),
@@ -209,6 +210,7 @@ def export_pages_site(published_dir: str | Path, out_dir: str | Path) -> Path:
         report_download_endpoint=os.environ.get("REPORT_DOWNLOAD_FORM_ENDPOINT"),
         report_download_file=dl_file,
         unavailable_plates=unavailable_plates,
+        publication_id=pointer.get("publication_id"),
     )
     atomic_write_text(out_root / "index.html", html_doc)
     atomic_write_text(out_root / ".nojekyll", "")
