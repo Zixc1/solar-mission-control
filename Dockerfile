@@ -3,6 +3,7 @@ FROM python:3.12-slim
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PIP_NO_CACHE_DIR=1 \
+    PIP_ROOT_USER_ACTION=ignore \
     MPLBACKEND=Agg \
     MPLCONFIGDIR=/tmp/matplotlib \
     XDG_CACHE_HOME=/tmp/cache \
@@ -25,11 +26,11 @@ COPY scenarios ./scenarios
 COPY schemas ./schemas
 COPY tools ./tools
 
-RUN pip install --no-cache-dir --upgrade pip && \
+RUN mkdir -p /var/lib/smc-runtime/private /var/lib/smc-runtime/published /tmp/matplotlib /tmp/cache /tmp/astropy-config /tmp/astropy-cache /tmp/sunpy-config /tmp/sunpy-data && \
+    pip install --no-cache-dir --upgrade pip && \
     pip install --no-cache-dir -e ".[plotting,async,service,imagery]" && \
     python -c "import astropy, sunpy, sunpy.map, reproject; from sunpy.net import Fido, attrs, hek; print('SunPy ready:', sunpy.__version__)" && \
     useradd --create-home --uid 10001 smc && \
-    mkdir -p /var/lib/smc-runtime/private /var/lib/smc-runtime/published /tmp/matplotlib /tmp/cache /tmp/astropy-config /tmp/astropy-cache /tmp/sunpy-config /tmp/sunpy-data && \
     chown -R smc:smc /app /var/lib/smc-runtime /tmp/matplotlib /tmp/cache /tmp/astropy-config /tmp/astropy-cache /tmp/sunpy-config /tmp/sunpy-data && \
     chmod -R 777 /var/lib/smc-runtime /tmp/matplotlib /tmp/cache /tmp/astropy-config /tmp/astropy-cache /tmp/sunpy-config /tmp/sunpy-data
 

@@ -1,13 +1,14 @@
 [build-system]
-requires = ["setuptools>=68.0", "wheel"]
+requires = ["setuptools>=77.0.0", "wheel"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "solar-mission-control"
 version = "6.2.0"
-description = "Solar Mission Control 6.0 — Reproducible Space Weather Operations"
+description = "Solar Mission Control 6.2 — Reproducible Space Weather Operations"
 readme = "README.md"
-license = { file = "LICENSE" }
+license = "LicenseRef-Proprietary"
+license-files = ["LICENSE"]
 requires-python = ">=3.11"
 authors = [
     { name = "Ahmed.A.E", email = "ahmed.abdo@science.tanta.edu.eg" },
