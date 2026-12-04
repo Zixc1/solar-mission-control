@@ -50,3 +50,30 @@ def blank_if_zero(value: Any, spec: str = ".1f") -> str:
     if not is_finite_number(value) or float(value) == 0.0:
         return ""
     return f"{float(value):{spec}}"
+
+
+def format_hours_days(abs_hours: float) -> str:
+    """Format a non-negative duration in hours, including days when >= 24 hours."""
+    h = max(0.0, float(abs_hours))
+    if h < 1.0:
+        return "<1 h"
+    if h < 24.0:
+        return f"{int(round(h))} h"
+    total_h = int(round(h))
+    days, rem_h = divmod(total_h, 24)
+    if rem_h:
+        return f"{days}d {rem_h}h ({total_h} h)"
+    return f"{days}d ({total_h} h)"
+
+
+def format_cme_eta_phrase(hours_until: float, eta_iso: str = "") -> str:
+    """Format a consistent CME arrival/impact-window status phrase with days+hours."""
+    h = float(hours_until)
+    if h > 0.0:
+        dur = format_hours_days(h)
+        if len(eta_iso) >= 16:
+            return f"ETA in ~{dur} ({eta_iso[5:16]} UTC)"
+        return f"ETA in ~{dur}"
+    if h >= -6.0:
+        return f"Arriving / impact window active ({format_hours_days(abs(h))} past nominal ETA)"
+    return f"Impact window passed {format_hours_days(abs(h))} ago"

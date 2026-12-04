@@ -351,11 +351,17 @@ body.theme-light .bento-comp-ic { background: var(--raised); border-color: var(-
 .comp-fill.mod { background: var(--moderate); }
 .comp-fill.high { background: var(--high); }
 .comp-fill.unavail { background: var(--unavailable); }
+.bento-comp-why { font-size: 0.68rem; line-height: 1.3; color: var(--muted); }
 
 /* Threat Distribution Capsule Bar */
 .dist-bar-card { padding: 0.55rem 0.75rem; border-radius: 0.75rem; border: 1px solid rgba(255, 255, 255, 0.07); background: rgba(255, 255, 255, 0.02); display: grid; gap: 0.38rem; }
 body.theme-light .dist-bar-card { background: var(--card-deep); border-color: var(--border); }
-.dist-bar-head { font: 700 0.67rem ui-monospace, monospace; color: var(--muted); letter-spacing: 0.06em; }
+.dist-bar-head { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.35rem 0.75rem; font: 700 0.67rem ui-monospace, monospace; color: var(--muted); letter-spacing: 0.06em; }
+.dist-blend-note { font-weight: 600; letter-spacing: 0.01em; color: var(--text); opacity: 0.85; }
+.scoring-methodology { margin-top: 0.15rem; font-size: 0.73rem; color: var(--muted); }
+.scoring-methodology summary { cursor: pointer; font-weight: 600; color: var(--accent); user-select: none; }
+.scoring-methodology ul { margin: 0.38rem 0 0; padding-left: 1.15rem; display: grid; gap: 0.22rem; line-height: 1.42; }
+.scoring-methodology code { font-size: 0.7rem; background: rgba(148, 163, 184, 0.12); padding: 0.06rem 0.28rem; border-radius: 0.25rem; color: var(--text); }
 .dist-bar-track { display: flex; gap: 4px; height: 9px; border-radius: 999px; overflow: hidden; }
 .dist-seg { height: 100%; border-radius: 999px; min-width: 6px; }
 .seg-amber { background: linear-gradient(90deg, #f59e0b, #fde047); box-shadow: 0 0 10px rgba(245, 158, 11, 0.35); }

@@ -23,6 +23,7 @@ from solar_mission_control.processing.l1_selection import L1SourceSelection, sel
 from solar_mission_control.processing.l1_validation import L1FleetValidation, validate_l1_fleet
 from solar_mission_control.processing.quality_assessment import assess_data_quality, build_measurements
 from solar_mission_control.processing.timestamps import parse_utc_timestamp
+from solar_mission_control.reporting.formatting import format_hours_days
 from solar_mission_control.providers.stereo.geometry import deproject_cme_stereoscopic, estimate_stereo_a_separation_deg
 from solar_mission_control.publication.serialization import json_safe_value
 from solar_mission_control.risk.engine import RiskEngine
@@ -208,17 +209,26 @@ def _build_threats(
     if x_flares:
         threats.append(f"{len(x_flares)} X-class flare(s) in past 24 hours")
 
-    for cme in cme_arrivals:
-        h = cme.get("hours_until_arrival")
-        if is_finite_number(h) and 0.0 < float(h) <= 72.0:
-            v3d = cme.get("v_3d_deprojected_kms")
-            if is_finite_number(v3d):
-                threats.append(
-                    f"Earth-directed CME arrival in ~{int(round(float(h)))} h "
-                    f"(POS {int(round(float(cme['speed_kms'])))} km/s | 3D {int(round(float(v3d)))} km/s)"
-                )
-            else:
-                threats.append(f"Earth-directed CME arrival in ~{int(round(float(h)))} h ({int(round(float(cme['speed_kms'])))} km/s)")
+    upcoming_cmes = sorted(
+        (
+            cme for cme in cme_arrivals
+            if is_finite_number(cme.get("hours_until_arrival")) and 0.0 < float(cme["hours_until_arrival"]) <= 120.0
+        ),
+        key=lambda cme: float(cme["hours_until_arrival"]),
+    )
+    for cme in upcoming_cmes:
+        h = float(cme["hours_until_arrival"])
+        dur = format_hours_days(h)
+        v3d = cme.get("v_3d_deprojected_kms")
+        if is_finite_number(v3d):
+            threats.append(
+                f"Earth-directed CME — ETA in ~{dur} "
+                f"(POS {int(round(float(cme['speed_kms'])))} km/s | 3D {int(round(float(v3d)))} km/s)"
+            )
+        else:
+            threats.append(
+                f"Earth-directed CME — ETA in ~{dur} ({int(round(float(cme['speed_kms'])))} km/s)"
+            )
 
     p10 = measurements["proton_flux_10mev"].value
     if is_finite_number(p10) and float(p10) >= 10.0:  # type: ignore[arg-type]

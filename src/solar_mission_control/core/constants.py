@@ -13,8 +13,8 @@ DEFAULT_RISK_WEIGHTS = {
 }
 
 DEFAULT_FRESHNESS_LIMITS_SECONDS = {
-    "xray": 1800,
-    "protons": 1800,
+    "xray": 3600,
+    "protons": 3600,
     "solar_wind": 3600,
     "kp": 25200,
     "dst": 14400,

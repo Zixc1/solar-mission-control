@@ -19,12 +19,12 @@ window.SMCDownloads = {
       let msg = "";
       let cls = "";
       if (mins < 30) {
-        msg = "Current snapshot, generated " + Math.round(mins) + " minutes ago.";
+        msg = "Fresh snapshot, generated " + Math.round(mins) + " minutes ago (auto-publishes every 15 min).";
       } else if (mins < 360) {
-        msg = "Snapshot age " + (mins / 60).toFixed(1) + " hours.";
+        msg = "Static snapshot generated " + (mins / 60).toFixed(1) + " hours ago — click Force Refresh to check for newer telemetry.";
         cls = "aging";
       } else {
-        msg = "STALE SNAPSHOT: " + (mins / 60).toFixed(1) + " hours old. Check for updated run.";
+        msg = "STALE SNAPSHOT: " + (mins / 60).toFixed(1) + " hours old. Click Force Refresh or Rebuild Site.";
         cls = "stale";
       }
       ageBanner.textContent = msg;

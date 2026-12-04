@@ -11,7 +11,7 @@ on:
     workflows: ["Docker Hub Build and Push"]
     types: [completed]
   schedule:
-    - cron: "*/30 * * * *"
+    - cron: "*/15 * * * *"
 
 permissions:
   contents: read

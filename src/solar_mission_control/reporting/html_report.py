@@ -11,7 +11,7 @@ from solar_mission_control.domain.incidents import AlertIncident
 from solar_mission_control.domain.snapshots import ReportSnapshot, unfreeze_value
 from solar_mission_control.processing.finite_numbers import is_finite_number
 from solar_mission_control.processing.timestamps import parse_utc_timestamp
-from solar_mission_control.reporting.formatting import format_number, format_percent
+from solar_mission_control.reporting.formatting import format_cme_eta_phrase, format_hours_days, format_number, format_percent
 from solar_mission_control.reporting.plate_registry import PlateRecord
 from solar_mission_control.reporting.sections import (
     build_conditions_section,
@@ -265,16 +265,35 @@ def _render_kpi_ribbon(
     cme_summary = "no active Earth-directed impact"
     cme_highlight = False
     if cme_arrivals:
-        c0 = cme_arrivals[0]
-        eta_str = str(c0.get("eta_utc") or "")
-        eta_dt = parse_utc_timestamp(eta_str)
-        if now_dt and eta_dt:
-            hrs = (eta_dt - now_dt).total_seconds() / 3600.0
-            when = f"arrival in {hrs:.0f} h ({eta_str[5:16]} UTC)" if hrs >= 0 else f"passed {abs(hrs):.0f} h ago"
-        else:
-            when = eta_str[:16] + " UTC"
-        cme_summary = when
-        cme_highlight = True
+        scored_cmes: List[Tuple[float, Dict[str, Any]]] = []
+        fallback_cmes: List[Dict[str, Any]] = []
+        for c in cme_arrivals:
+            if not isinstance(c, dict):
+                continue
+            eta_dt = parse_utc_timestamp(c.get("eta_utc"))
+            if now_dt and eta_dt:
+                hrs_val = (eta_dt - now_dt).total_seconds() / 3600.0
+                scored_cmes.append((hrs_val, c))
+            elif is_finite_number(c.get("hours_until_arrival")):
+                scored_cmes.append((float(c["hours_until_arrival"]), c))
+            else:
+                fallback_cmes.append(c)
+
+        upcoming_cmes = sorted((item for item in scored_cmes if item[0] >= -6.0), key=lambda x: x[0])
+        past_cmes = sorted((item for item in scored_cmes if item[0] < -6.0), key=lambda x: x[0], reverse=True)
+        if upcoming_cmes:
+            hrs, c0 = upcoming_cmes[0]
+            cme_summary = format_cme_eta_phrase(hrs, str(c0.get("eta_utc") or ""))
+            if len(upcoming_cmes) > 1:
+                cme_summary += f" · +{len(upcoming_cmes) - 1} more"
+            cme_highlight = True
+        elif past_cmes:
+            hrs, _ = past_cmes[0]
+            cme_summary = f"No upcoming impact (last passed {format_hours_days(abs(hrs))} ago)"
+            cme_highlight = False
+        elif fallback_cmes:
+            cme_summary = str(fallback_cmes[0].get("eta_utc") or "")[:16] + " UTC"
+            cme_highlight = True
 
     r_num = extra.get("r_scale") if extra.get("r_scale") is not None else 0
     s_num = extra.get("s_scale") if extra.get("s_scale") is not None else 0
@@ -323,11 +342,11 @@ def _render_live_risk_monitor_body(
 
     bento_tiles = []
     dist_vals: List[Tuple[str, float, str]] = []
-    for label, key, weight, ic_name, seg_cls in (
-        ("X-RAY", "xray", 0.25, "bolt", "seg-amber"),
-        ("PROTONS", "protons", 0.20, "wave", "seg-violet"),
-        ("GEOMAG", "kp", 0.30, "compass", "seg-emerald"),
-        ("SOLAR WIND", "solar_wind", 0.25, "wind", "seg-cyan"),
+    for label, key, weight, ic_name, seg_cls, formula_hint in (
+        ("X-RAY", "xray", 0.25, "bolt", "seg-amber", "Log 0.1-0.8 nm flux (B1->X10)"),
+        ("PROTONS", "protons", 0.20, "wave", "seg-violet", "Log >=10 MeV flux (NOAA S-scale)"),
+        ("GEOMAG", "kp", 0.30, "compass", "seg-emerald", "Linear Kp/9 x 100 (G-scale)"),
+        ("SOLAR WIND", "solar_wind", 0.25, "wind", "seg-cyan", "Speed >350 km/s + southward Bz"),
     ):
         c = comp.get(key) or {}
         sc = c.get("score")
@@ -336,7 +355,14 @@ def _render_live_risk_monitor_body(
         txt = f"{float(sc):.0f}" if has_sc else "N/A"
         dist_vals.append((label, max(2.0, float(sc) * weight) if has_sc else 1.0, seg_cls))
         if not has_sc:
-            sev_txt, pill_cls, bar_cls = "Stale", "sp-stale", "unavail"
+            raw_st = str(c.get("status") or "UNAVAILABLE").upper()
+            if raw_st == "STALE":
+                sev_txt = "Stale"
+            elif raw_st == "INVALID":
+                sev_txt = "Invalid"
+            else:
+                sev_txt = "Unavailable"
+            pill_cls, bar_cls = "sp-stale", "unavail"
         elif pct >= 60:
             sev_txt, pill_cls, bar_cls = "High risk", "sp-x", "high"
         elif pct >= 35:
@@ -345,6 +371,8 @@ def _render_live_risk_monitor_body(
             sev_txt, pill_cls, bar_cls = "Elevated", "sp-c", "elev"
         else:
             sev_txt, pill_cls, bar_cls = "Nominal", "sp-ok", "nom"
+        reason_txt = str(c.get("reason") or "").strip()
+        why_txt = f"{reason_txt} · {formula_hint}" if reason_txt else formula_hint
         bento_tiles.append(
             f'<div class="bento-comp-card">'
             f'<div class="bento-comp-top">'
@@ -354,6 +382,7 @@ def _render_live_risk_monitor_body(
             f'</div>'
             f'<div class="bento-comp-val">{_esc(txt)}<small>{"" if not has_sc else "/100"}</small></div>'
             f'<div class="comp-track"><div class="comp-fill {bar_cls}" style="width:{pct}%"></div></div>'
+            f'<div class="bento-comp-why">{_esc(why_txt)}</div>'
             f'</div>'
         )
 
@@ -365,6 +394,29 @@ def _render_live_risk_monitor_body(
     dist_legend = "".join(
         f'<span><i class="dist-dot {seg_cls}"></i>{_esc(lbl.title())} {round((v / tot_w) * 100)}%</span>'
         for lbl, v, seg_cls in dist_vals
+    )
+
+    obs_sc = risk_raw.get("observations_only_score")
+    fc_sc = risk_raw.get("forecast_component_score")
+    if avail and is_finite_number(score_num) and is_finite_number(obs_sc):
+        if is_finite_number(fc_sc):
+            blend_note = f"Obs {float(obs_sc):.0f}/100 (80%) + Forecast {float(fc_sc):.0f}/100 (20%) = {float(score_num):.0f}/100"
+        else:
+            blend_note = f"Obs {float(obs_sc):.0f}/100 (100% — forecast unavailable) = {float(score_num):.0f}/100"
+    else:
+        blend_note = "Fail-closed: composite withheld until all required inputs are valid & fresh"
+
+    methodology_html = (
+        '<details class="scoring-methodology">'
+        '<summary>How each 0&ndash;100 score is calculated</summary>'
+        '<ul>'
+        '<li><strong>X-Ray (25%):</strong> Log-scaled 0.1&ndash;0.8 nm GOES irradiance, <code>clamp((log10(flux) + 7.2) &times; 24, 0, 100)</code> (B1 &rarr; ~5, X10 &rarr; 100).</li>'
+        '<li><strong>Protons (20%):</strong> Background (&lt;1 pfu) = 5; elevated = <code>clamp(20 &times; log10(flux) + 15, 5, 100)</code> aligned to NOAA S1&ndash;S5.</li>'
+        '<li><strong>Geomagnetic (30%):</strong> Linear planetary index <code>(Kp / 9) &times; 100</code> (Kp 3.3 &rarr; 37, Kp 5 / G1 &rarr; 56, Kp 9 / G5 &rarr; 100).</li>'
+        '<li><strong>Solar Wind (25%):</strong> Bulk speed <code>min(50, (V - 350) / 11)</code> + southward IMF <code>min(50, -Bz &times; 2.5)</code> for Bz &lt; 0.</li>'
+        '<li><strong>Composite Blend &amp; Fail-Closed Rule:</strong> <code>80% Observations + 20% Short-Horizon Forecast</code>. If any required feed exceeds its freshness TTL (60m X-ray/Protons/Wind, 7h Kp), its score is marked <em>Stale</em> and the composite is withheld as <code>UNAVAILABLE</code> rather than coerced to 0.</li>'
+        '</ul>'
+        '</details>'
     )
 
     impact_rows = "".join(
@@ -395,9 +447,10 @@ def _render_live_risk_monitor_body(
         f'</div>'
         f'<div class="bento-comp-grid">{"".join(bento_tiles)}</div>'
         f'<div class="dist-bar-card">'
-        f'<div class="dist-bar-head"><span>WEIGHTED THREAT CONTRIBUTION</span></div>'
+        f'<div class="dist-bar-head"><span>WEIGHTED THREAT CONTRIBUTION</span><span class="dist-blend-note">{_esc(blend_note)}</span></div>'
         f'<div class="dist-bar-track">{dist_segs}</div>'
         f'<div class="dist-legend">{dist_legend}</div>'
+        f'{methodology_html}'
         f'</div>'
         f'<div class="live-spark-wrap">'
         f'<div class="live-spark-head"><span>24H RISK TELEMETRY TRACE</span><em>Hover curve for real value</em></div>'
@@ -428,8 +481,65 @@ def _render_alerts_event_feed(
             seen_swpc.add(sig)
             swpc_dedup.append(item)
 
+    def _ts_epoch(val: Any) -> float:
+        dt = parse_utc_timestamp(val)
+        return dt.timestamp() if dt is not None else 0.0
+
+    def _flare_rank(cls_str: str) -> Tuple[int, float]:
+        s = str(cls_str or "").strip().upper()
+        letter_map = {"X": 5, "M": 4, "C": 3, "B": 2, "A": 1}
+        if not s:
+            return 0, 0.0
+        l_rank = letter_map.get(s[0], 0)
+        try:
+            mag = float(s[1:]) if len(s) > 1 else 0.0
+        except ValueError:
+            mag = 0.0
+        return l_rank, mag
+
+    all_epochs = (
+        [_ts_epoch(f.get("peak_time") or f.get("begin_time")) for f in flares]
+        + [_ts_epoch(a.get("issue_datetime")) for a in swpc_dedup]
+        + [_ts_epoch(c.get("start_time")) for c in cmes]
+        + [_ts_epoch(r.get("eventTime") or r.get("start_time")) for r in rbe_list]
+    )
+    ref_epoch = max(all_epochs) if all_epochs else 0.0
+    recent_cutoff = max(0.0, ref_epoch - 86400.0)
+
+    flares.sort(
+        key=lambda f: (
+            1 if _ts_epoch(f.get("peak_time") or f.get("begin_time")) >= recent_cutoff else 0,
+            _flare_rank(f.get("class_type")) if _ts_epoch(f.get("peak_time") or f.get("begin_time")) >= recent_cutoff else (0, 0.0),
+            _ts_epoch(f.get("peak_time") or f.get("begin_time")),
+        ),
+        reverse=True,
+    )
+    swpc_dedup.sort(
+        key=lambda a: (
+            1 if (_ts_epoch(a.get("issue_datetime")) >= recent_cutoff and str(a.get("severity") or "").upper() in ("WARNING", "EXTREME", "HIGH")) else 0,
+            _ts_epoch(a.get("issue_datetime")),
+        ),
+        reverse=True,
+    )
+    rbe_list.sort(key=lambda r: _ts_epoch(r.get("eventTime") or r.get("start_time")), reverse=True)
+    cmes.sort(
+        key=lambda c: (
+            1 if (bool(c.get("is_earth_directed")) and _ts_epoch(c.get("start_time")) >= max(0.0, ref_epoch - 72 * 3600.0)) else 0,
+            _ts_epoch(c.get("start_time")),
+        ),
+        reverse=True,
+    )
+    _sev_order = {"SEVERE": 5, "HIGH": 4, "CRITICAL": 4, "MODERATE": 3, "ELEVATED": 2, "MINOR": 1}
+    incidents_sorted = sorted(
+        incidents,
+        key=lambda inc: (
+            _sev_order.get(str(inc.scientific_severity or inc.data_quality_severity or "").upper(), 0),
+            _ts_epoch(inc.updated_at),
+        ),
+        reverse=True,
+    )
     radio_total = len(swpc_dedup) + len(rbe_list)
-    total_events = len(flares) + radio_total + len(cmes) + len(incidents)
+    total_events = len(flares) + radio_total + len(cmes) + len(incidents_sorted)
 
     # Sentrix 10-bar vertical glowing capsule activity strip
     raw_bins = [
@@ -601,11 +711,11 @@ def _render_alerts_event_feed(
             body=inc.summary,
             status_note=f"Science: {inc.scientific_severity or 'N/A'} | Quality: {inc.data_quality_severity}",
         )
-        for inc in incidents[:6]
+        for inc in incidents_sorted[:6]
     ]
     inc_block = (
         f'<div class="feed-group" data-feed-group="incidents">'
-        f'<div class="feed-group-head"><span class="fg-title fg-red">{_SVG_ICONS["shield"]} OPERATIONAL INCIDENTS</span><span class="feed-count">{len(incidents)}</span></div>'
+        f'<div class="feed-group-head"><span class="fg-title fg-red">{_SVG_ICONS["shield"]} OPERATIONAL INCIDENTS</span><span class="feed-count">{len(incidents_sorted)}</span></div>'
         f'{"".join(inc_cards) if inc_cards else "<p class=\"muted feed-empty\">No active operational incidents.</p>"}'
         f'</div>'
     )
@@ -621,7 +731,7 @@ def _render_alerts_event_feed(
         f'<button type="button" class="feed-filter-btn" data-feed-filter="flares">Flares ({len(flares)})</button>'
         f'<button type="button" class="feed-filter-btn" data-feed-filter="alerts">Radio ({radio_total})</button>'
         f'<button type="button" class="feed-filter-btn" data-feed-filter="cmes">CMEs ({len(cmes)})</button>'
-        f'<button type="button" class="feed-filter-btn" data-feed-filter="incidents">Incidents ({len(incidents)})</button>'
+        f'<button type="button" class="feed-filter-btn" data-feed-filter="incidents">Incidents ({len(incidents_sorted)})</button>'
         f'</div>'
         f'</div>'
     )
@@ -690,15 +800,25 @@ def _render_events_section(snap: Dict[str, Any], diag: Dict[str, Any]) -> str:
         "</div>"
     )
 
-    cme_arrivals = diag.get("cme_arrivals") or []
+    cme_arrivals_raw = list(diag.get("cme_arrivals") or [])
+    cme_arrivals = sorted(
+        cme_arrivals_raw,
+        key=lambda c: (
+            0 if (is_finite_number(c.get("hours_until_arrival")) and float(c["hours_until_arrival"]) >= -6.0) else 1,
+            float(c["hours_until_arrival"]) if (is_finite_number(c.get("hours_until_arrival")) and float(c["hours_until_arrival"]) >= -6.0) else -float(c.get("hours_until_arrival") or -9999.0),
+        ),
+    )
     cme_cards_html = ""
     if cme_arrivals:
         cards = []
         for idx, c in enumerate(cme_arrivals[:6], 1):
             v3d = f"{format_number(c.get('v_3d_deprojected_kms'), '.0f')} km/s" if is_finite_number(c.get("v_3d_deprojected_kms")) else "N/A"
+            h_until = c.get("hours_until_arrival")
+            status_str = format_cme_eta_phrase(float(h_until), str(c.get("eta_utc") or "")) if is_finite_number(h_until) else "N/A"
             cards.append(
                 f'<article class="card"><h3>Earth-Directed CME {idx}</h3>'
                 f'<dl class="meta-grid">'
+                f'<dt>Status / ETA</dt><dd><strong>{_esc(status_str)}</strong></dd>'
                 f'<dt>Launch</dt><dd>{_esc(str(c.get("start_time") or "N/A")[:16])} UTC</dd>'
                 f'<dt>POS Speed</dt><dd>{_esc(format_number(c.get("speed_kms"), ".0f"))} km/s</dd>'
                 f'<dt>3D Speed (STEREO)</dt><dd>{_esc(v3d)}</dd>'
@@ -724,13 +844,23 @@ def _render_events_section(snap: Dict[str, Any], diag: Dict[str, Any]) -> str:
         )
 
     rows_html: List[str] = []
-    for f in (raw.get("flares") or [])[:5]:
+    sorted_flares = sorted(
+        list(raw.get("flares") or []),
+        key=lambda f: (parse_utc_timestamp(f.get("peak_time") or f.get("begin_time")).timestamp() if parse_utc_timestamp(f.get("peak_time") or f.get("begin_time")) else 0.0),
+        reverse=True,
+    )
+    for f in sorted_flares[:5]:
         rows_html.append(
             f"<tr><td>Flare</td><td>{_esc(f.get('peak_time') or f.get('begin_time') or 'N/A')}</td>"
             f"<td><strong>{_esc(f.get('class_type') or 'Flare')}</strong></td>"
             f"<td>{_esc(f.get('source_location') or '')} AR {_esc(f.get('active_region') or '-')}</td></tr>"
         )
-    for c in (raw.get("cmes") or [])[:8]:
+    sorted_cmes = sorted(
+        list(raw.get("cmes") or []),
+        key=lambda c: (parse_utc_timestamp(c.get("start_time")).timestamp() if parse_utc_timestamp(c.get("start_time")) else 0.0),
+        reverse=True,
+    )
+    for c in sorted_cmes[:8]:
         earth = "Earth-Directed" if c.get("is_earth_directed") else "Off-Axis"
         sp = format_number(c.get("speed_kms"), ".0f")
         rows_html.append(
@@ -871,7 +1001,7 @@ def render_html_dashboard(
     banner_msg = (
         "All required operational telemetry feeds are valid and fresh."
         if qual["required_ready"]
-        else f"Required inputs missing, stale, or invalid ({qual['missing_summary']}). Assessment marked Unavailable."
+        else f"Required inputs missing, stale, or invalid ({qual['missing_summary']}). Composite risk is withheld (fail-closed) rather than coerced to 0 — see Data Freshness below or click Force Refresh."
     )
     banner_html = banner_tpl.format(
         banner_class=_esc(banner_cls),
@@ -1093,11 +1223,15 @@ def render_html_dashboard(
     total_n = len(dq_feeds) or 1
     conf_pct = round((usable_n / total_n) * 100.0) if dq_feeds else (100 if qual["required_ready"] else 0)
     probs = extra.get("flare_probabilities") or {}
+    upcoming_cme_n = sum(
+        1 for c in diag["cme_arrivals"]
+        if is_finite_number(c.get("hours_until_arrival")) and float(c["hours_until_arrival"]) >= -6.0
+    )
     executive_cards = (
         f'<article class="card"><h3>Current state</h3><div class="big">{_esc(risk_level)}</div>'
         f'<p class="muted">Composite: {_esc(exec_sec["score_display"])} | Dominant: {_esc(exec_sec["dominant_factor"])}</p></article>'
         f'<article class="card"><h3>Next 48 hours</h3><div class="big">Kp {_esc(fc["peak_kp_display"])}</div>'
-        f'<p class="muted">M: {_esc(format_percent(probs.get("m_class_1_day")))} | X: {_esc(format_percent(probs.get("x_class_1_day")))} | Earth CMEs: {len(diag["cme_arrivals"])}</p></article>'
+        f'<p class="muted">M: {_esc(format_percent(probs.get("m_class_1_day")))} | X: {_esc(format_percent(probs.get("x_class_1_day")))} | Earth CMEs: {upcoming_cme_n} upcoming</p></article>'
         f'<article class="card"><h3>Main concern</h3><div class="big">{_esc(exec_sec["dominant_factor"])}</div>'
         f'<p class="muted">{_esc((exec_sec["concerns"] or ["None"])[0])}</p></article>'
         f'<article class="card"><h3>Data status</h3><div class="big">{usable_n}/{total_n}</div>'

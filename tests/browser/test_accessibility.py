@@ -37,4 +37,5 @@ class TestAccessibility(unittest.TestCase):
         self.assertTrue({"banner", "main", "contentinfo"}.issubset(p.roles))
         self.assertIn("1. Observed Conditions", html_doc)
         self.assertIn("2. Forecast Outlook", html_doc)
-        self.assertIn("3. Experimental Diagnostics", html_doc)
+        self.assertIn("7. Experimental Diagnostics", html_doc)
+        self.assertLess(html_doc.index('id="full-report-section"'), html_doc.index('id="experimental-diagnostics"'))

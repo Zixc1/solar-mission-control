@@ -36,8 +36,8 @@ def pick_target_active_region(
     sorted_ars = sorted(
         [r for r in active_regions if isinstance(r, dict)],
         key=lambda r: (
-            float(r.get("x_flare_prob") or 0.0),
-            float(r.get("m_flare_prob") or 0.0),
+            float(r.get("x_flare_probability") or r.get("x_flare_prob") or 0.0),
+            float(r.get("m_flare_probability") or r.get("m_flare_prob") or 0.0),
             float(r.get("area") or 0.0),
         ),
         reverse=True,

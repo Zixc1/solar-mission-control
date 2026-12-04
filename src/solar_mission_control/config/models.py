@@ -77,8 +77,8 @@ class RiskConfig:
     geomagnetic_weight: float = 0.30
     solar_wind_weight: float = 0.25
     forecast_blend_weight: float = 0.20
-    max_xray_age_seconds: int = 1800
-    max_proton_age_seconds: int = 1800
+    max_xray_age_seconds: int = 3600
+    max_proton_age_seconds: int = 3600
     max_solar_wind_age_seconds: int = 3600
     max_kp_age_seconds: int = 25200
     max_dst_age_seconds: int = 14400

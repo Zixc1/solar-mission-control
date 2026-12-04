@@ -44,12 +44,12 @@
       <a href="#alerts-feed-panel">Alerts &amp; Feed</a>
       <a href="#observed-conditions">Conditions</a>
       <a href="#forecast-outlook">Forecast &amp; Curves</a>
-      <a href="#experimental-diagnostics">Diagnostics</a>
       <a href="#solar-wind-section">Solar Wind</a>
       <a href="#events-section">Flares &amp; CMEs</a>
       <a href="#imagery-section">SDO &amp; SunPy</a>
       <a href="#health-section">Data Health</a>
       <a href="#full-report-section">Full Report</a>
+      <a href="#experimental-diagnostics">Diagnostics</a>
       <a href="#main-content">Top</a>
     </div>
   </nav>
@@ -153,18 +153,6 @@
       <div class="plates-grid">{forecast_plates_section}</div>
     </section>
 
-    <section id="experimental-diagnostics" class="panel" aria-labelledby="exp-heading">
-      <div class="section-head">
-        <div class="head-title-row">
-          <h2 id="exp-heading">3. Experimental Diagnostics &amp; Science Context</h2>
-          {help_diagnostics}
-        </div>
-        <p>Coupling physics, shock screening, L1 sensitivity, storm analogs &amp; 9-system impact matrix</p>
-      </div>
-      <p class="disclaimer">Experimental diagnostics (ensemble spread = member disagreement, L1 sensitivity, and optional PSP/SunPy science context) do not alter operational risk weights.</p>
-      <div class="diagnostics-grid">{diagnostics_section}</div>
-    </section>
-
     <section id="solar-wind-section" class="panel" aria-labelledby="sw-heading">
       <div class="section-head">
         <div class="head-title-row">
@@ -180,7 +168,7 @@
     <section id="events-section" class="panel" aria-labelledby="ev-heading">
       <div class="section-head">
         <div class="head-title-row">
-          <h2 id="ev-heading">4. Recent Solar Events, Active Regions &amp; CMEs (NASA DONKI)</h2>
+          <h2 id="ev-heading">3. Recent Solar Events, Active Regions &amp; CMEs (NASA DONKI)</h2>
           {help_events}
         </div>
         <p>72h flares, extended DONKI catalogue, STEREO-A 3D CME arrival windows &amp; solar-cycle context</p>
@@ -204,7 +192,7 @@
     <section id="imagery-section" class="panel" aria-labelledby="img-heading">
       <div class="section-head">
         <div class="head-title-row">
-          <h2 id="img-heading">5. Solar Disc, Corona &amp; SunPy Observatory Imagery</h2>
+          <h2 id="img-heading">4. Solar Disc, Corona &amp; SunPy Observatory Imagery</h2>
           {help_imagery}
         </div>
         <p>SunPy VSO/JSOC FITS with automatic NASA SDO Direct fallback, metadata &amp; fullscreen lightbox</p>
@@ -215,7 +203,7 @@
     <section id="health-section" class="panel" aria-labelledby="health-heading">
       <div class="section-head">
         <div class="head-title-row">
-          <h2 id="health-heading">6. Data Freshness &amp; Availability</h2>
+          <h2 id="health-heading">5. Data Freshness &amp; Availability</h2>
           {help_health}
         </div>
         <p>Unavailable inputs are never coerced to zero</p>
@@ -228,12 +216,24 @@
     <section id="full-report-section" class="panel" aria-labelledby="rep-heading">
       <div class="section-head">
         <div class="head-title-row">
-          <h2 id="rep-heading">7. Full Operational Text Report</h2>
+          <h2 id="rep-heading">6. Full Operational Text Report</h2>
           {help_full_report}
         </div>
         <p>Complete 14-section report, methodology, recommendations &amp; disclaimer</p>
       </div>
       {text_report_section}
+    </section>
+
+    <section id="experimental-diagnostics" class="panel" aria-labelledby="exp-heading">
+      <div class="section-head">
+        <div class="head-title-row">
+          <h2 id="exp-heading">7. Experimental Diagnostics &amp; Science Context</h2>
+          {help_diagnostics}
+        </div>
+        <p>Coupling physics, shock screening, L1 sensitivity, storm analogs &amp; 9-system impact matrix</p>
+      </div>
+      <p class="disclaimer">Experimental diagnostics (ensemble spread = member disagreement, L1 sensitivity, and optional PSP/SunPy science context) do not alter operational risk weights.</p>
+      <div class="diagnostics-grid">{diagnostics_section}</div>
     </section>
   </main>
 

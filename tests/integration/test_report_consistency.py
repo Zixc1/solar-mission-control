@@ -303,3 +303,73 @@ class TestReportConsistency(unittest.TestCase):
         live_html = render_html_dashboard(snap, asset_prefix="/", static_mode=False)
         self.assertIn('id="refresh-now"', live_html)
         self.assertNotIn('id="rebuild-workflow-link"', live_html)
+
+    def test_nearest_cme_sorted_alerts_scoring_explanation_and_diagnostics_order(self) -> None:
+        now = datetime(2026, 12, 4, 8, 0, tzinfo=timezone.utc)
+        cfg = AppConfig()
+        meas = build_measurements(
+            xray=[XRayData(now - timedelta(minutes=5), 5.8e-7, 1e-8)],
+            protons=[ProtonData(now - timedelta(minutes=5), 0.23, 0.05, 0.01)],
+            solar_wind=[SolarWindData(now - timedelta(minutes=5), 586.0, 4.0, 1e5, -0.4, 5.0, source="SOLAR-1", active=True)],
+            kp=[KpObservation(now - timedelta(hours=1), 3.33)],
+            dst=[DstObservation(now - timedelta(hours=1), -11.0)],
+            risk_cfg=cfg.risk,
+            reference_time=now,
+        )
+        qual = assess_data_quality(meas, cfg.risk.required_components)
+        risk, outlook = RiskEngine(cfg.risk).assess(meas)
+        events_payload = {
+            "flares": [
+                {"begin_time": "2026-11-27T14:00:00+00:00", "peak_time": "2026-11-27T14:13:00+00:00", "class_type": "C1.6", "active_region": 14584},
+                {"begin_time": "2026-12-03T15:00:00+00:00", "peak_time": "2026-12-03T15:08:00+00:00", "class_type": "M1.1", "active_region": 14588},
+            ],
+            "cmes": [],
+        }
+        cme_arrivals = [
+            {
+                "activity_id": "old-passed",
+                "start_time": "2026-11-28T00:00:00+00:00",
+                "speed_kms": 400.0,
+                "eta_utc": (now - timedelta(hours=93)).isoformat(),
+                "hours_until_arrival": -93.0,
+            },
+            {
+                "activity_id": "upcoming-56h",
+                "start_time": "2026-12-03T12:00:00+00:00",
+                "speed_kms": 327.0,
+                "eta_utc": (now + timedelta(hours=56)).isoformat(),
+                "hours_until_arrival": 56.0,
+            },
+            {
+                "activity_id": "upcoming-4h",
+                "start_time": "2026-12-02T10:00:00+00:00",
+                "speed_kms": 471.0,
+                "eta_utc": (now + timedelta(hours=4)).isoformat(),
+                "hours_until_arrival": 4.0,
+            },
+        ]
+        snap = build_report_snapshot(
+            run_id="run-cme-sort",
+            config=cfg,
+            measurements=meas,
+            quality=qual,
+            risk=risk,
+            outlook=outlook,
+            events=events_payload,
+            diagnostics={"cme_arrivals": cme_arrivals},
+            generated_at=now.isoformat(),
+        )
+        htm = render_html_dashboard(snap, asset_prefix="./", static_mode=True)
+        # 1. Nearest upcoming CME selected (4h, not passed 93h ago) and +1 more shown
+        self.assertIn("ETA in ~4 h", htm)
+        self.assertIn("+1 more", htm)
+        self.assertNotIn("passed 93 h ago", htm)
+        # 2. Days+hours formatting in CME cards (56h -> 2d 8h (56 h))
+        self.assertIn("2d 8h (56 h)", htm)
+        # 3. Alerts & Event Feed sorts newest/most severe flare (M1.1) before older C1.6
+        self.assertLess(htm.index("GOES peak M1.1"), htm.index("GOES peak C1.6"))
+        # 4. Component scoring explanation & methodology present
+        self.assertIn("scoring-methodology", htm)
+        self.assertIn("bento-comp-why", htm)
+        # 5. Experimental diagnostics moved to end after Full Report
+        self.assertLess(htm.index('id="full-report-section"'), htm.index('id="experimental-diagnostics"'))

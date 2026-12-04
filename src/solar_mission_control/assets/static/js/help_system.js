@@ -25,10 +25,10 @@
       brief: "Weighted 0-100 mission risk score combining X-ray, proton, geomagnetic, solar wind, and forecast components with fail-closed NaN handling.",
       overview: "Computes an unweighted & domain-weighted composite risk index [0-100]. Required inputs (X-ray, protons, solar wind speed/Bz, Kp) must be valid and fresh; if missing, the score stays UNAVAILABLE rather than defaulting to zero.",
       physics: [
-        "Weighted Blend: S_total = w_xr*S_xr + w_pr*S_pr + w_gm*S_gm + w_sw*S_sw blended with short-horizon SWPC forecast probability & predicted Kp.",
-        "X-Ray Subscore scales logarithmically with 0.1-0.8 nm irradiance; Proton Subscore scales logarithmically across >=10 MeV flux (NOAA S-scale).",
-        "Solar Wind Subscore emphasizes high bulk speed v and southward IMF Bz driving magnetospheric energy input.",
-        "Fail-Closed Guarantee: Any missing/stale required input sets Assessment = UNAVAILABLE so an outage is never misread as NOMINAL."
+        "Weighted Blend: 80% Observations (0.25*X-ray + 0.20*Protons + 0.30*Geomagnetic + 0.25*Solar Wind) + 20% Short-Horizon Forecast (peak Kp & flare probabilities).",
+        "X-Ray (25%): clamp((log10(flux_0.1_0.8nm) + 7.2) * 24, 0, 100); Protons (20%): 5 if <1 pfu else clamp(20*log10(flux) + 15, 5, 100).",
+        "Geomagnetic (30%): (Kp / 9) * 100; Solar Wind (25%): min(50, max(0, (V - 350)/11)) + min(50, max(0, -Bz*2.5)).",
+        "Fail-Closed Guarantee: Any missing/stale required input (TTL: 60m X-ray/Protons/Wind, 7h Kp) sets Assessment = UNAVAILABLE so an outage is never misread as NOMINAL."
       ],
       thresholds: [
         ["0 - 19", "NOMINAL", "Routine operations across HF comms, GNSS, and LEO/GEO assets"],
@@ -102,7 +102,7 @@
       sources: "NOAA SWPC 3-Day Forecast & Kp Forecast, Operational Nowcast Ensemble, Kyoto WDC."
     },
     diagnostics: {
-      title: "3. Experimental Diagnostics & Magnetospheric Physics",
+      title: "7. Experimental Diagnostics & Science Context",
       brief: "Real-time magnetopause standoff, auroral boundary, Newell/Akasofu/Boyle coupling, L1 shocks, storm analogs & 9-system impact matrix.",
       overview: "Provides physical context models derived from live L1 telemetry without altering the deterministic operational risk weights.",
       physics: [
@@ -135,7 +135,7 @@
       sources: "NOAA SWPC DSCOVR & ACE Real-Time Solar Wind (RTSW) 1-minute feeds."
     },
     events: {
-      title: "4. Recent Solar Events, Active Regions & CME Kinematics",
+      title: "3. Recent Solar Events, Active Regions & CME Kinematics",
       brief: "72h NASA DONKI flares & CMEs, NOAA active-region flare probabilities, DBM transit modeling, STEREO-A 3D deprojection & F10.7 solar cycle.",
       overview: "Tracks eruptive activity from sunspot active regions (magnetic classes alpha/beta/gamma/delta) through coronal liftoff and heliospheric drag propagation.",
       physics: [
@@ -166,7 +166,7 @@
       sources: "Solar Mission Control Incident Manager & NOAA SWPC Alerts JSON."
     },
     imagery: {
-      title: "5. Solar Disc, Corona & SunPy Observatory Imagery",
+      title: "4. Solar Disc, Corona & SunPy Observatory Imagery",
       brief: "Multi-wavelength SDO/AIA EUV, HMI magnetograms, SOHO/LASCO coronagraphs, STEREO-A & OVATION aurora with automatic NASA SDO Direct fallback.",
       overview: "Acquires science-grade FITS products via SunPy Fido/VSO/JSOC when reachable; automatically switches to NASA SDO GSFC direct mirrors if VSO/JSOC FITS times out or yields blank imagery.",
       physics: [
@@ -184,7 +184,7 @@
       sources: "SunPy Fido (VSO/JSOC), NASA SDO GSFC Direct, ESA/NASA SOHO, STEREO-A, NOAA SWPC OVATION."
     },
     data_health: {
-      title: "6. Data Freshness & Availability Ledger",
+      title: "5. Data Freshness & Availability Ledger",
       brief: "Per-feed acquisition diagnostics showing provider, quality status, valid vs invalid sample counts, retrieval time, and errors.",
       overview: "Documents every HTTP/FITS ingestion call so operators can immediately verify telemetry freshness, rate limits, or upstream outages.",
       physics: [
@@ -206,7 +206,7 @@
       sources: "ReportLab PDF Builder, SnapshotStore Atomic Publisher."
     },
     full_report: {
-      title: "7. Full 14-Section Operational Text Report",
+      title: "6. Full 14-Section Operational Text Report",
       brief: "Complete archival plain-text operations report matching the PDF contents, methodology notes, and advisories.",
       overview: "Suitable for automated log ingestion, operational handover briefs, email distribution, and reproducible archival verification.",
       sources: "Solar Mission Control Text Report Renderer."
