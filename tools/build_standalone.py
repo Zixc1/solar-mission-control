@@ -14,7 +14,7 @@ from typing import Dict
 RUNNER_TEMPLATE = '''#!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-Solar Mission Control 6.0 — Standalone Single-File Distribution
+Solar Mission Control {version} — Standalone Single-File Distribution
 Generated automatically from src/solar_mission_control/ by tools/build_standalone.py.
 DO NOT HAND-EDIT THIS FILE; edit modules under src/ and rebuild.
 
@@ -101,7 +101,7 @@ def build_standalone() -> Dict[str, object]:
     import re as _re
     ver_file = src_pkg / "version.py"
     ver_match = _re.search(r'^VERSION\s*=\s*"([^"]+)"', ver_file.read_text(encoding="utf-8"), _re.MULTILINE)
-    pkg_version = ver_match.group(1) if ver_match else "6.1.0"
+    pkg_version = ver_match.group(1) if ver_match else "6.2.0"
 
     license_text = license_path.read_text(encoding="utf-8").strip() if license_path.is_file() else ""
     out_py = RUNNER_TEMPLATE.format(

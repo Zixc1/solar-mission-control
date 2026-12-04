@@ -9,6 +9,7 @@ import time
 
 from solar_mission_control.config.models import AppConfig
 from solar_mission_control.core.application import SolarMissionControlApp
+from solar_mission_control.version import VERSION
 
 logger = logging.getLogger(__name__)
 
@@ -44,7 +45,7 @@ def run_serve(args: argparse.Namespace, config: AppConfig) -> int:
     worker_thread: threading.Thread | None = None
     try:
         host, port = srv.start(host=args.host, port=args.port)
-        print(f"Solar Mission Control 6.0 listening on http://{host}:{port}", flush=True)
+        print(f"Solar Mission Control {VERSION} listening on http://{host}:{port}", flush=True)
         if getattr(args, "with_worker", False):
             core_int = float(getattr(args, "interval", config.acquisition.core_interval_seconds))
             sci_int = float(getattr(args, "science_interval", config.acquisition.science_interval_seconds))

@@ -30,6 +30,7 @@ jobs:
           push: true
           tags: |
             zixc1/solar-mission-control:latest
+            zixc1/solar-mission-control:6.2.0
             zixc1/solar-mission-control:6.1.0
             zixc1/solar-mission-control:6.0.0
             zixc1/solar-mission-control:${{ github.sha }}

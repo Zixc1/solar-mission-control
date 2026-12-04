@@ -173,7 +173,7 @@ class AsyncTransportClient:
             return batch
 
         if HAS_AIOHTTP and self.sync_client.network_enabled:
-            async with aiohttp.ClientSession(headers={"User-Agent": "SolarMissionControl/6.0"}) as sess:
+            async with aiohttp.ClientSession(headers={"User-Agent": "SolarMissionControl/6.2"}) as sess:
                 async def _one(url: str, provider: str, product: str) -> None:
                     async with sem:
                         res = await self.fetch_json_async(url, provider=provider, product=product, session=sess)

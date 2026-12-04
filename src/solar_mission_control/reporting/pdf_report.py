@@ -77,7 +77,7 @@ def write_pdf_report(
         body = Preformatted(text, styles["Code"])
 
     story = [
-        Paragraph("Solar Mission Control 6.0 — Operational &amp; Science Report", styles["Title"]),
+        Paragraph("Solar Mission Control 6.2 — Operational &amp; Science Report", styles["Title"]),
         Paragraph(
             f"Run ID: {_xml_escape(str(snap_dict.get('run_id') or 'N/A'))} | "
             f"Generated: {_xml_escape(str(snap_dict.get('generated_at') or 'N/A'))}",

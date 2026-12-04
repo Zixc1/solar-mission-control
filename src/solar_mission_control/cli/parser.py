@@ -29,7 +29,7 @@ def filter_notebook_argv(argv: Optional[Sequence[str]] = None) -> List[str]:
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="smc",
-        description="Solar Mission Control 6.0 — Reproducible Space Weather Operations",
+        description="Solar Mission Control 6.2 — Reproducible Space Weather Operations",
     )
     parser.add_argument("--config", help="Path to TOML/JSON configuration file")
     parser.add_argument("--runtime-dir", help="Base runtime directory containing private/ and published/")

@@ -6,7 +6,7 @@ on:
       image:
         description: Docker image tag or digest to publish
         required: false
-        default: zixc1/solar-mission-control:6.0.0
+        default: zixc1/solar-mission-control:6.2.0
   workflow_run:
     workflows: ["Docker Hub Build and Push"]
     types: [completed]
@@ -23,7 +23,7 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  DEFAULT_SMC_IMAGE: zixc1/solar-mission-control:6.0.0
+  DEFAULT_SMC_IMAGE: zixc1/solar-mission-control:6.2.0
   RAW_OUTPUT: website
   SITE_DIR: _site
   CACHE_DIR: .container-cache

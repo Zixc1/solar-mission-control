@@ -33,6 +33,7 @@ from solar_mission_control.api.security_headers import build_security_headers
 from solar_mission_control.api.static_artifacts import resolve_published_artifact_with_publication
 from solar_mission_control.core.exceptions import SecurityPolicyError
 from solar_mission_control.streaming.sse import iter_sse_chunks
+from solar_mission_control.version import VERSION
 
 
 class MissionControlRouter:
@@ -227,7 +228,7 @@ def create_fastapi_app(deps: ApiDependencies) -> object:
     from fastapi.responses import StreamingResponse  # type: ignore[import-not-found]
 
     router = MissionControlRouter(deps)
-    app = FastAPI(title="Solar Mission Control 6.0", version="6.0.0")
+    app = FastAPI(title="Solar Mission Control 6.2", version=VERSION)
 
     @app.api_route("/{full_path:path}", methods=["GET", "POST"])
     async def catch_all(request: Request, full_path: str) -> Response:

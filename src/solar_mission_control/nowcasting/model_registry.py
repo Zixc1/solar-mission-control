@@ -9,11 +9,17 @@ from typing import Any, Dict, List, Optional
 
 from solar_mission_control.core.exceptions import VerificationGateError
 from solar_mission_control.domain.enums import ModelLifecycleStage
+from solar_mission_control.version import VERSION
 
 ALLOWED_TRANSITIONS = {
     ModelLifecycleStage.EXPERIMENTAL: {ModelLifecycleStage.SHADOW, ModelLifecycleStage.RETIRED},
-    ModelLifecycleStage.SHADOW: {ModelLifecycleStage.CANDIDATE, ModelLifecycleStage.RETIRED},
-    ModelLifecycleStage.CANDIDATE: {ModelLifecycleStage.OPERATIONAL, ModelLifecycleStage.SHADOW, ModelLifecycleStage.RETIRED},
+    ModelLifecycleStage.SHADOW: {ModelLifecycleStage.CANDIDATE, ModelLifecycleStage.EXPERIMENTAL, ModelLifecycleStage.RETIRED},
+    ModelLifecycleStage.CANDIDATE: {
+        ModelLifecycleStage.OPERATIONAL,
+        ModelLifecycleStage.SHADOW,
+        ModelLifecycleStage.EXPERIMENTAL,
+        ModelLifecycleStage.RETIRED,
+    },
     ModelLifecycleStage.OPERATIONAL: {ModelLifecycleStage.RETIRED},
     ModelLifecycleStage.RETIRED: set(),
 }
@@ -43,7 +49,7 @@ class ModelRegistry:
         self.register(
             ModelRecord(
                 model_id="smc_operational_ensemble",
-                model_version="6.0.0",
+                model_version=VERSION,
                 stage=ModelLifecycleStage.OPERATIONAL,
                 family="physical_ridge_persistence_ensemble",
                 description="Burton/OBrien-McPherron + Causal Ridge + Issuance Persistence ensemble",
@@ -93,6 +99,36 @@ class ModelRegistry:
         )
         self.register(updated)
         return updated
+
+    def retain_as_experimental(
+        self,
+        model_id: str,
+        model_version: str,
+        evidence: Optional[Dict[str, Any]] = None,
+    ) -> ModelRecord:
+        """Retain or demote a candidate/shadow model as EXPERIMENTAL when a release gate fails."""
+        rec = self.get(model_id, model_version)
+        if rec is None:
+            raise VerificationGateError(f"Unknown model {model_id}:{model_version}")
+        if rec.stage == ModelLifecycleStage.EXPERIMENTAL:
+            updated = ModelRecord(
+                model_id=rec.model_id,
+                model_version=rec.model_version,
+                stage=ModelLifecycleStage.EXPERIMENTAL,
+                family=rec.family,
+                description=rec.description,
+                artifact_path=rec.artifact_path,
+                verification_evidence=dict(evidence or rec.verification_evidence),
+            )
+            self.register(updated)
+            return updated
+        return self.promote(
+            model_id,
+            model_version,
+            ModelLifecycleStage.EXPERIMENTAL,
+            gate_passed=False,
+            evidence=evidence,
+        )
 
     def list_models(self) -> List[ModelRecord]:
         return list(self._models.values())

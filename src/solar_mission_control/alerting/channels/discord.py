@@ -22,7 +22,7 @@ class DiscordChannel(AlertChannel):
     def build_payload(self, incident: AlertIncident, score: Optional[float] = None) -> Dict[str, Any]:
         score_text = f"{format_number(score, '.0f')}/100" if score is not None else "N/A — assessment incomplete"
         return {
-            "username": "Solar Mission Control 6.0",
+            "username": "Solar Mission Control 6.2",
             "embeds": [
                 {
                     "title": f"[{incident.status}] {incident.title}",

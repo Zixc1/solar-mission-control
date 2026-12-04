@@ -50,7 +50,7 @@ class TransportClient:
         self._raw_archive_hook = raw_archive_hook
         self._metrics_hook = metrics_hook
         self.session = requests.Session()
-        self.session.headers.update({"User-Agent": "SolarMissionControl/6.0"})
+        self.session.headers.update({"User-Agent": "SolarMissionControl/6.2"})
 
     def fetch_json(
         self,

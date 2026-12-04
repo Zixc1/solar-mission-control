@@ -1,0 +1,58 @@
+{
+  "availability_policy": {
+    "allow_legacy": false,
+    "primary_availability_lag_minutes": 15,
+    "primary_field": "provisional_dst_nt",
+    "primary_truth_mode": "as_known_then",
+    "secondary_availability_lag_hours": 48,
+    "secondary_field": "revised_dst_nt",
+    "secondary_truth_mode": "final_revised_truth",
+    "unknown_legacy_count": 12
+  },
+  "dataset_file": "eval_dataset_v6_2.json",
+  "dataset_id": "smc_eval_v6_2_frozen",
+  "end_utc": "2026-01-30T23:00:00+00:00",
+  "predeclared_release_gate": {
+    "max_false_alarm_ratio": 0.45,
+    "max_interval_width_nt": 60.0,
+    "min_eval_samples": 200,
+    "min_interval_coverage": 0.8,
+    "min_skill_vs_persistence": 0.05,
+    "min_storm_samples": 20,
+    "min_storm_skill_vs_persistence": 0.05,
+    "require_availability_aware": true,
+    "require_positive_bootstrap_ci_lower": true,
+    "require_source_switch_checked": true,
+    "require_untouched_eval_period": true
+  },
+  "record_count": 720,
+  "revision_policy": {
+    "description": "Provisional quicklook Dst arrives +15m after observation hour; final Kyoto revision arrives +48h later."
+  },
+  "seed": 20260602,
+  "sha256": "98b1a4d1adb17342b242c3c8b7c967d276053402536bf4069b6ab3bd11850a0b",
+  "splits": {
+    "purge_gap": {
+      "count": 6,
+      "end_idx": 365,
+      "hours": 6,
+      "start_idx": 360
+    },
+    "train_calibration": {
+      "count": 360,
+      "end_idx": 359,
+      "end_utc": "2026-01-15T23:00:00+00:00",
+      "start_idx": 0,
+      "start_utc": "2026-01-01T00:00:00+00:00"
+    },
+    "untouched_eval": {
+      "count": 354,
+      "end_idx": 719,
+      "end_utc": "2026-01-30T23:00:00+00:00",
+      "start_idx": 366,
+      "start_utc": "2026-01-16T06:00:00+00:00"
+    }
+  },
+  "start_utc": "2026-01-01T00:00:00+00:00",
+  "version": "6.2.0"
+}

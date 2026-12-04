@@ -30,15 +30,38 @@ def calibrate_split_conformal(
     }
 
 
+def winkler_interval_score(
+    observed: Sequence[float],
+    lower: Sequence[float],
+    upper: Sequence[float],
+    *,
+    alpha: float = 0.10,
+) -> Optional[float]:
+    """Compute mean Winkler/interval score (lower is better; strictly proper for central 1-alpha intervals)."""
+    n = min(len(observed), len(lower), len(upper))
+    if n == 0 or alpha <= 0.0 or alpha >= 1.0:
+        return None
+    o = np.asarray(observed[:n], dtype=float)
+    lo = np.asarray(lower[:n], dtype=float)
+    hi = np.asarray(upper[:n], dtype=float)
+    width = hi - lo
+    below = np.maximum(0.0, lo - o)
+    above = np.maximum(0.0, o - hi)
+    score = width + (2.0 / alpha) * (below + above)
+    return round(float(np.mean(score)), 3)
+
+
 def evaluate_interval_coverage_and_width(
     observed: Sequence[float],
     lower: Sequence[float],
     upper: Sequence[float],
+    *,
+    alpha: float = 0.10,
 ) -> Dict[str, Optional[float]]:
-    """Evaluate empirical interval coverage AND mean interval width together."""
+    """Evaluate empirical interval coverage, mean interval width, and Winkler score together."""
     n = min(len(observed), len(lower), len(upper))
     if n == 0:
-        return {"n": 0, "empirical_coverage": None, "mean_interval_width": None}
+        return {"n": 0, "empirical_coverage": None, "mean_interval_width": None, "winkler_score": None}
     o = np.asarray(observed[:n], dtype=float)
     lo = np.asarray(lower[:n], dtype=float)
     hi = np.asarray(upper[:n], dtype=float)
@@ -48,4 +71,5 @@ def evaluate_interval_coverage_and_width(
         "n": n,
         "empirical_coverage": round(float(np.mean(covered)), 4),
         "mean_interval_width": round(float(np.mean(widths)), 3),
+        "winkler_score": winkler_interval_score(o, lo, hi, alpha=alpha),
     }

@@ -135,7 +135,7 @@ def render_text_report(
 
     lines: List[str] = [
         "=" * 80,
-        "         SOLAR MISSION CONTROL 6.0 - COMPREHENSIVE SPACE WEATHER REPORT",
+        "         SOLAR MISSION CONTROL 6.2 - COMPREHENSIVE SPACE WEATHER REPORT",
         "=" * 80,
         f"  Report Generated: {snap.get('generated_at')}",
         "  Prepared by:      Ahmed.A.E",

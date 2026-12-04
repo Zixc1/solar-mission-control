@@ -1,5 +1,14 @@
 # Changelog
 
+## 6.2.0 — Forecast Value (2026-12-04)
+
+### Frozen Evaluation, Shadow Mode & Release-Gate Evidence
+- Froze deterministic 720-hour evaluation dataset (`datasets/v6_2_eval/eval_dataset_v6_2.json`, SHA-256 pinned in `manifest.json`) with explicit `train_calibration` (`0..359`), `purge_gap` (`6h`), `untouched_eval` (`366..719`), `as_known_then` vs. `final_revised_truth` revision policies, and `UNKNOWN_LEGACY` exclusion.
+- Added non-intrusive prospective shadow evaluation (`nowcasting/shadow.py`, `NowcastingService.issue_with_shadow`) supporting candidate blends, single-member modes, and `DEGRADED_GAP` persistence fallbacks.
+- Added 5-axis performance breakdowns (horizon, activity regime, input quality, source-switch, fallback mode), storm-episode detection/onset/peak/recovery scoring (`verification/event_scores.py`), and issued-interval Winkler scoring (`verification/conformal.py`).
+- Enforced predeclared `PromotionGate` disposition (`apply_release_gate_disposition`, `ModelRegistry.retain_as_experimental`) retaining failing candidates as `EXPERIMENTAL`.
+- Published v6.2 forecast-value evaluation report (`docs/forecast_value_v6_2.md`) and evidence-backed model cards under `model_registry/model_cards/`.
+
 ## 6.1.0 — Operational Reliability (2026-12-04)
 
 ### Operational Qualification & Recovery Hardening

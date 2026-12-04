@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "solar-mission-control"
-version = "6.1.0"
+version = "6.2.0"
 description = "Solar Mission Control 6.0 — Reproducible Space Weather Operations"
 readme = "README.md"
 license = { file = "LICENSE" }

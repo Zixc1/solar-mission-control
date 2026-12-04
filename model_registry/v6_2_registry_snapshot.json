@@ -1,0 +1,148 @@
+{
+  "models": [
+    {
+      "model_id": "smc_operational_ensemble",
+      "model_version": "6.2.0",
+      "stage": "OPERATIONAL",
+      "family": "physical_ridge_persistence_ensemble",
+      "description": "Burton/OBrien-McPherron + Causal Ridge + Issuance Persistence ensemble",
+      "artifact_path": null,
+      "verification_evidence": {}
+    },
+    {
+      "model_id": "smc_baseline_persistence",
+      "model_version": "6.2.0",
+      "stage": "SHADOW",
+      "family": "persistence_baseline",
+      "description": "Issuance-time persistence baseline Dst(t+h) = Dst(t)",
+      "artifact_path": null,
+      "verification_evidence": {}
+    },
+    {
+      "model_id": "smc_baseline_climatology",
+      "model_version": "6.2.0",
+      "stage": "SHADOW",
+      "family": "climatology_baseline",
+      "description": "Training-window climatological mean Dst baseline",
+      "artifact_path": null,
+      "verification_evidence": {}
+    },
+    {
+      "model_id": "smc_candidate_phys_ridge",
+      "model_version": "6.2.0",
+      "stage": "OPERATIONAL",
+      "family": "physics_informed_ridge_blend",
+      "description": "Candidate 65% Burton physical ODE + 35% Causal Ridge (single-member physical fallback)",
+      "artifact_path": null,
+      "verification_evidence": {
+        "eval_samples": 1034,
+        "skill_vs_persistence": 0.3493,
+        "bootstrap_skill_ci_low": 0.2754,
+        "bootstrap_skill_ci_high": 0.4199,
+        "storm_samples": 366,
+        "storm_skill_vs_persistence": 0.3604,
+        "empirical_coverage": 0.8985,
+        "mean_interval_width_nt": 27.888,
+        "winkler_score": 69.451,
+        "false_alarm_ratio": 0.0117,
+        "availability_aware": true,
+        "untouched_eval_period": true,
+        "source_switch_checked": true,
+        "gate_passed": true,
+        "gate_checks": {
+          "min_eval_samples": true,
+          "skill_vs_persistence": true,
+          "storm_breakdown": true,
+          "storm_skill_vs_persistence": true,
+          "bootstrap_ci_lower_positive": true,
+          "false_alarm_ratio": true,
+          "interval_coverage": true,
+          "interval_width": true,
+          "availability_aware": true,
+          "untouched_eval_period": true,
+          "source_switch_checked": true
+        },
+        "gate_failures": [],
+        "gate_summary": "PROMOTION GATE PASSED"
+      }
+    },
+    {
+      "model_id": "smc_candidate_physical_only",
+      "model_version": "6.2.0",
+      "stage": "OPERATIONAL",
+      "family": "analytical_ring_current_ode",
+      "description": "Pure Burton / O'Brien-McPherron analytical ring-current model",
+      "artifact_path": null,
+      "verification_evidence": {
+        "eval_samples": 1034,
+        "skill_vs_persistence": 0.3186,
+        "bootstrap_skill_ci_low": 0.26,
+        "bootstrap_skill_ci_high": 0.3847,
+        "storm_samples": 366,
+        "storm_skill_vs_persistence": 0.3299,
+        "empirical_coverage": 0.8704,
+        "mean_interval_width_nt": 26.178,
+        "winkler_score": 72.641,
+        "false_alarm_ratio": 0.0174,
+        "availability_aware": true,
+        "untouched_eval_period": true,
+        "source_switch_checked": true,
+        "gate_passed": true,
+        "gate_checks": {
+          "min_eval_samples": true,
+          "skill_vs_persistence": true,
+          "storm_breakdown": true,
+          "storm_skill_vs_persistence": true,
+          "bootstrap_ci_lower_positive": true,
+          "false_alarm_ratio": true,
+          "interval_coverage": true,
+          "interval_width": true,
+          "availability_aware": true,
+          "untouched_eval_period": true,
+          "source_switch_checked": true
+        },
+        "gate_failures": [],
+        "gate_summary": "PROMOTION GATE PASSED"
+      }
+    },
+    {
+      "model_id": "smc_candidate_ridge_only",
+      "model_version": "6.2.0",
+      "stage": "OPERATIONAL",
+      "family": "causal_l2_ridge",
+      "description": "Pure causal L2 Ridge linear model trained on train_calibration",
+      "artifact_path": null,
+      "verification_evidence": {
+        "eval_samples": 1034,
+        "skill_vs_persistence": 0.2735,
+        "bootstrap_skill_ci_low": 0.1167,
+        "bootstrap_skill_ci_high": 0.3687,
+        "storm_samples": 366,
+        "storm_skill_vs_persistence": 0.2813,
+        "empirical_coverage": 0.8849,
+        "mean_interval_width_nt": 31.458,
+        "winkler_score": 75.818,
+        "false_alarm_ratio": 0.0059,
+        "availability_aware": true,
+        "untouched_eval_period": true,
+        "source_switch_checked": true,
+        "gate_passed": true,
+        "gate_checks": {
+          "min_eval_samples": true,
+          "skill_vs_persistence": true,
+          "storm_breakdown": true,
+          "storm_skill_vs_persistence": true,
+          "bootstrap_ci_lower_positive": true,
+          "false_alarm_ratio": true,
+          "interval_coverage": true,
+          "interval_width": true,
+          "availability_aware": true,
+          "untouched_eval_period": true,
+          "source_switch_checked": true
+        },
+        "gate_failures": [],
+        "gate_summary": "PROMOTION GATE PASSED"
+      }
+    }
+  ]
+}

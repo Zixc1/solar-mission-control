@@ -1,11 +1,11 @@
-# Solar Mission Control 6.0
+# Solar Mission Control 6.2
 
 [![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-3776AB?logo=python&logoColor=white)](https://www.python.org/downloads/)
-[![Docker Hub](https://img.shields.io/badge/docker-zixc1%2Fsolar--mission--control%3A6.0.0-2496ED?logo=docker&logoColor=white)](https://hub.docker.com/r/zixc1/solar-mission-control)
+[![Docker Hub](https://img.shields.io/badge/docker-zixc1%2Fsolar--mission--control%3A6.2.0-2496ED?logo=docker&logoColor=white)](https://hub.docker.com/r/zixc1/solar-mission-control)
 [![License: Proprietary](https://img.shields.io/badge/License-Proprietary-slate.svg)](LICENSE)
 [![CSP Strict](https://img.shields.io/badge/CSP-script--src%20'self'-0ea5e9)](docs/security.md)
 
-**Solar Mission Control 6.0** is an operational, fail-closed heliophysics and space-weather mission console engineered for real-time L1 solar-wind coupling diagnostics, multi-spacecraft CME kinematics, GOES X-ray/proton radiation monitoring, SDO/AIA & LASCO imagery synthesis, and deterministic sector risk assessment.
+**Solar Mission Control 6.2** is an operational, fail-closed heliophysics and space-weather mission console engineered for real-time L1 solar-wind coupling diagnostics, multi-spacecraft CME kinematics, GOES X-ray/proton radiation monitoring, SDO/AIA & LASCO imagery synthesis, and deterministic sector risk assessment.
 
 Built around strict data-contract validation, SQLite WAL persistence, verifiable forecast scoring, and a zero-inline-script HTML5/Canvas dashboard, it serves both live 24/7 operational deployments and reproducible offline storm-replay research.
 
@@ -18,6 +18,7 @@ Built around strict data-contract validation, SQLite WAL persistence, verifiable
 - **Strict Content Security Policy (CSP)**: Generated dashboards enforce `script-src 'self'` with zero inline executable `<script>` blocks and zero `on*=` event handlers ([Security Model](docs/security.md)).
 - **Operational vs. Experimental Separation**: Verified NOAA/NASA operational metrics are cleanly isolated from experimental diagnostics ([Experimental Diagnostics](docs/experimental_diagnostics.md)).
 - **v6.1 Operational Reliability Qualification**: Verified via sustained soak testing, resource/latency budgets, real subprocess kill-recovery exercises, backup/restore replay parity, package-vs-standalone parity, and cross-surface publication ID consistency ([Operational Acceptance Report](docs/operational_acceptance_v6_1.md), `python tools/run_v61_qualification.py`).
+- **v6.2 Forecast Value & Model Cards**: Prospective shadow evaluation on the frozen 720 h untouched holdout ([Frozen Dataset](datasets/v6_2_eval/README.md), [Forecast Value Report](docs/forecast_value_v6_2.md), [Model Cards](model_registry/README.md), `python tools/run_v62_forecast_evaluation.py`).
 
 ---
 
@@ -133,11 +134,11 @@ Common global flags: `--config <path>`, `--runtime-dir <dir>`, `--no-psp`, `--no
 
 ## Docker Hub & GitHub Pages Deployment
 
-### Docker (`zixc1/solar-mission-control:6.0.0`)
+### Docker (`zixc1/solar-mission-control:6.2.0`)
 
 ```bash
-docker pull zixc1/solar-mission-control:6.0.0
-docker run -d --name smc -p 8080:8080 zixc1/solar-mission-control:6.0.0
+docker pull zixc1/solar-mission-control:6.2.0
+docker run -d --name smc -p 8080:8080 zixc1/solar-mission-control:6.2.0
 ```
 
 Or build locally with Docker Compose:
@@ -196,7 +197,7 @@ python -m unittest discover -s tests/security -t . -p "test_*.py"
 
 ## Advisory Disclaimer & License
 
-> **Operational Notice**: Solar Mission Control 6.0 is a research and situational-awareness engineering platform. Official space-weather watches, warnings, and alerts are issued exclusively by **NOAA SWPC** and **NASA CCMC/DONKI**. Never rely solely on unverified experimental metrics for safety-critical spacecraft or grid operations.
+> **Operational Notice**: Solar Mission Control 6.2 is a research and situational-awareness engineering platform. Official space-weather watches, warnings, and alerts are issued exclusively by **NOAA SWPC** and **NASA CCMC/DONKI**. Never rely solely on unverified experimental metrics for safety-critical spacecraft or grid operations.
 
 Proprietary software — all rights reserved (see [LICENSE](LICENSE)). Viewing and evaluation are permitted; copying, redistribution, modification, sublicensing, or commercial reuse requires prior written permission from the author. See [CHANGELOG.md](CHANGELOG.md), [CONTRIBUTING.md](CONTRIBUTING.md), and [SECURITY.md](SECURITY.md) for project governance.
 
