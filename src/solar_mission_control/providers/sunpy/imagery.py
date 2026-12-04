@@ -3,13 +3,15 @@
 from __future__ import annotations
 
 import concurrent.futures
+import contextlib
 import logging
 import shutil
 import threading
+import warnings
 import xml.etree.ElementTree as ET
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, Iterator, List, Optional, Tuple
 
 from solar_mission_control.processing.timestamps import parse_utc_timestamp
 from solar_mission_control.providers.stereo.geometry import estimate_stereo_a_separation_deg
@@ -740,6 +742,30 @@ def _try_helioviewer_jp2_plate(
     return obs_iso, "SunPy Map / Helioviewer JP2 (Quicklook)", None
 
 
+@contextlib.contextmanager
+def _quiet_sunpy_map_metadata() -> Iterator[None]:
+    """Suppress benign SunpyMetadataWarning and observer/solar-radius info logs during Map rendering."""
+    sunpy_logger = logging.getLogger("sunpy")
+    mapbase_logger = logging.getLogger("sunpy.map.mapbase")
+    prev_sunpy_lvl = sunpy_logger.level
+    prev_mapbase_lvl = mapbase_logger.level
+    sunpy_logger.setLevel(logging.ERROR)
+    mapbase_logger.setLevel(logging.ERROR)
+    try:
+        with warnings.catch_warnings():
+            warnings.filterwarnings("ignore", message=".*Missing metadata for.*")
+            try:
+                from sunpy.util.exceptions import SunpyMetadataWarning  # type: ignore[import-not-found]
+
+                warnings.filterwarnings("ignore", category=SunpyMetadataWarning)
+            except Exception:
+                pass
+            yield
+    finally:
+        sunpy_logger.setLevel(prev_sunpy_lvl)
+        mapbase_logger.setLevel(prev_mapbase_lvl)
+
+
 def _render_fits_with_sunpy(
     fits_path: Path,
     dest_png: Path,
@@ -755,7 +781,8 @@ def _render_fits_with_sunpy(
     import matplotlib.pyplot as plt
     import astropy.units as u
 
-    smap = _load_sunpy_map(fits_path)
+    with _quiet_sunpy_map_metadata():
+        smap = _load_sunpy_map(fits_path)
 
     observed = smap.date.to_datetime(timezone.utc)
     if observed.tzinfo is None:
@@ -775,23 +802,24 @@ def _render_fits_with_sunpy(
     dest_png.parent.mkdir(parents=True, exist_ok=True)
     fig = plt.figure(figsize=(8.0, 8.0), dpi=135, facecolor="#050b14")
     try:
-        ax = fig.add_subplot(projection=smap)
-        plot_kwargs: Dict[str, Any] = {}
-        if cmap is not None:
-            plot_kwargs["cmap"] = cmap
-        try:
-            if sunpy_kind == "hmi_mag" or is_jp2:
+        with _quiet_sunpy_map_metadata():
+            ax = fig.add_subplot(projection=smap)
+            plot_kwargs: Dict[str, Any] = {}
+            if cmap is not None:
+                plot_kwargs["cmap"] = cmap
+            try:
+                if sunpy_kind == "hmi_mag" or is_jp2:
+                    smap.plot(axes=ax, **plot_kwargs)
+                else:
+                    smap.plot(axes=ax, clip_interval=(1, 99.8) * u.percent, **plot_kwargs)
+            except TypeError:
                 smap.plot(axes=ax, **plot_kwargs)
-            else:
-                smap.plot(axes=ax, clip_interval=(1, 99.8) * u.percent, **plot_kwargs)
-        except TypeError:
-            smap.plot(axes=ax, **plot_kwargs)
 
-        try:
-            smap.draw_limb(axes=ax)
-            smap.draw_grid(axes=ax, grid_spacing=15 * u.deg, alpha=0.35)
-        except Exception:
-            pass
+            try:
+                smap.draw_limb(axes=ax)
+                smap.draw_grid(axes=ax, grid_spacing=15 * u.deg, alpha=0.35)
+            except Exception:
+                pass
 
         ax.set_title("")
         try:

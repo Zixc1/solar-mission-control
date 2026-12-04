@@ -1,6 +1,6 @@
 # Solar Mission Control 6.2
 
-[![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-3776AB?logo=python&logoColor=white)](https://www.python.org/downloads/)
+[![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-3776AB?logo=python&logoColor=white)](https://www.python.org/downloads/)
 [![Docker Hub](https://img.shields.io/badge/docker-zixc1%2Fsolar--mission--control%3A6.2.0-2496ED?logo=docker&logoColor=white)](https://hub.docker.com/r/zixc1/solar-mission-control)
 [![License: Proprietary](https://img.shields.io/badge/License-Proprietary-slate.svg)](LICENSE)
 [![CSP Strict](https://img.shields.io/badge/CSP-script--src%20'self'-0ea5e9)](docs/security.md)
@@ -28,11 +28,11 @@ Built around strict data-contract validation, SQLite WAL persistence, verifiable
 | :--- | :--- | :--- |
 | **L1 Solar Wind & IMF** | NOAA SWPC RTSW (DSCOVR / ACE MAG & SWEPAM) | 1–5 min plasma ($V, n_p, T_p$) & IMF ($B_t, B_z$) |
 | **Geomagnetic Indices** | NOAA SWPC Planetary $K_p$ (observed & 3-day forecast), Kyoto/GFZ $D_{st}$ | 3-hour synoptic $K_p$, hourly ring-current $D_{st}$ |
-| **Solar X-Ray & Protons** | GOES-16 / GOES-18 XRS (0.1–0.8 nm, 0.05–0.4 nm) & SGPS ($\ge 10, 50, 100$ MeV) | 1–5 min flare classification (R-scale) & SEP flux (S-scale) |
-| **Solar Radio & Regions** | Penticton / SWPC $F_{10.7}$ cm flux & NOAA SRS Active Regions | Daily solar cycle proxy & M/X flare probabilities |
-| **CMEs & Alerts** | NASA DONKI (`CME`, `CMEAnalysis`, `GST`, `IPS`) & SWPC JSON Alerts | Real-time ENLIL cone kinematics & arrival windows |
-| **Solar Imagery** | SunPy FIDO/VSO + JSOC/Helioviewer + NASA SDO Direct fallback (AIA 193 Å, 171 Å, 304 Å; HMI; LASCO C2/C3) | Multi-wavelength EUV & white-light coronagraph plates |
-| **Optional Deep-Space** | Parker Solar Probe (PSP), Solar Orbiter (SolO), STEREO-A, PROBA2/LYRA | Geometric separation & inner-heliosphere context |
+| **Solar X-Ray, SUVI & Protons** | GOES-16 / GOES-18 XRS (0.1–0.8 nm, 0.05–0.4 nm), SUVI (195 Å, 304 Å) & SGPS ($\ge 10, 50, 100$ MeV) | 1–5 min flare classification (R-scale), isothermal flare $T$/$EM$, EUV imagery & SEP flux (S-scale) |
+| **Solar Radio & Regions** | Penticton / SWPC $F_{10.7}$ cm flux, NOAA SRS Active Regions & SWPC Type-II/III Radio Alerts | Daily solar cycle proxy, M/X flare probabilities & CME shock / SEP early-warning triggers |
+| **CMEs & Alerts** | NASA DONKI (`CME`, `CMEAnalysis`, `GST`, `IPS`) & SWPC JSON Alerts | Real-time ENLIL cone kinematics, arrival windows & 10 h auto-expiration of passed events |
+| **Solar Imagery** | SunPy FIDO/VSO/SOAR + JSOC (SHARP, cutouts) + Helioviewer JP2 (`glymur`) + NASA SDO / GOES SUVI Direct fallback (AIA 193/171/304/131 Å; HMI & `CEA`/`ARC` reprojections; LASCO C2/C3) | Multi-wavelength EUV, white-light coronagraph & active-region magnetic plates |
+| **Optional Deep-Space** | Parker Solar Probe (PSP), Solar Orbiter (SolO MAG & EUI FSI 174/304 Å), STEREO-A, PROBA2/LYRA (with LYTAF filtering) | Geometric separation, inner-heliosphere & artifact-screened irradiance context |
 
 ---
 
@@ -72,13 +72,21 @@ All physical diagnostics are implemented as pure, unit-tested functions in `src/
   $$\Lambda_{\text{eq}} = \max\!\left(42.0^\circ,\; 66.5^\circ - 2.2\,K_p\right)$$
 - **Composite Operational Risk & NOAA R/S/G Scales**: Combines weighted domain scores (`X-Ray` 25%, `Protons` 20%, `Geomagnetic` 30%, `Solar Wind` 25%) into sector advisories for HF Radio, Satellite Operations, GPS/Navigation, Power Grid Systems, Polar Aviation, and Spacecraft Electronics—strictly returning `UNKNOWN` / `UNAVAILABLE` if any required input fails freshness or finiteness checks.
 
+### 5. Magnetic Topology, Flare Diagnostics & Radio Triggers (Context & Shadow)
+- **SDO/HMI SHARP Topology & PIL Mask (`providers/sunpy/sharp.py`)**: Extracts JSOC `MEANJZH` (current helicity), `MEANALP` (twist), `MEANSHR` (shear), `MEANGAM` (inclination), `R_VALUE`, and `ABSNJZH`, computes multi-record temporal evolution rates (`dMEANSHR/dt`, `dMEANGAM/dt`, flux-cancellation `dUSFLUX/dt`), and runs pure-NumPy Polarity Inversion Line (`|B| >= 150 G`) length, unsigned flux, and gradient diagnostics.
+- **HMI Rigid-Carrington Reprojections (`providers/sunpy/hmi_reproject.py`)**: Reprojects cached full-disk HMI magnetograms into Carrington Cylindrical Equal-Area (`CEA`) maps and target-AR Postel (`ARC`) cutouts using `propagate_with_solar_surface(rotation_model="rigid")`.
+- **GOES-XRS Flare Plasma $T$ & $EM$ (`providers/sunpy/goes_xrs.py`)**: Computes White et al. (2005) isothermal flare temperature ($\text{MK}$) and volume emission measure ($\text{cm}^{-3}$) via `sunkit_instruments.goes_xrs` during flare-level flux ($\ge \text{C1.0}$) and renders a 3-panel diagnostic plate.
+- **Flare History & Type-II/III Triggers (`science/flare_history.py`, `providers/noaa/alerts.py`)**: Summarizes trailing 24h/72h C/M/X flare counts and Cumulative Flare Index, and flags NOAA SWPC Type-II (CME shock) and Type-III (SEP electron-beam early warning) radio bursts.
+- **Dynamic Coupling Ridge Shadow Candidate (`nowcasting/ridge_model.py`, `shadow.py`)**: Prospective `dynamic_coupling_ridge` candidate incorporating prolonged southward $B_z$, cumulative coupling energy, and $\sigma_V$, gated by the v6.2 evaluation suite.
+
 ---
 
 ## Modernized Mission Console UI
 
 - **13 Interactive HTML5 Canvas Plates (`interactive_charts.js`)**: Client-side pan/drag-to-zoom, hover crosshairs with live multi-series readouts, CSV export, PNG download/enlargement, and Interactive/Static PNG toggle across Geomagnetic $K_p$, Equatorward Auroral Boundary, 5-panel L1 Solar Wind & Newell Coupling Stack, GOES Soft X-Ray & Integral Proton Flux, Active-Region Flare Probabilities, DONKI CME Kinematics, CME Speed vs. Modeled Transit Time, and $F_{10.7}$ Radio Flux.
 - **Sentrix-Inspired Bento Risk Monitor**: Circular composite hazard gauge, NOAA R/S/G scale cards, weighted domain progress bars, 24 h risk telemetry trace, and 6-sector operational impact pills.
-- **Frosted-Glass Alerts & Event Feed**: Category tabs (`All`, `Flares`, `Radio & SWPC`, `CMEs`, `Incidents`), instant text search, and severity-coded alert cards.
+- **Frosted-Glass Alerts & Event Feed**: Category tabs (`All`, `Flares`, `Radio & SWPC`, `CMEs`, `Incidents`), instant text search, severity-coded alert cards, word-boundary previews with expandable full-text `<details>` notes (no mid-word truncation), and automatic 10-hour expiration of passed events, bulletins, and CME arrivals.
+- **Observatory Imagery Filters**: Filter chips across `SDO`, `LASCO`, `STEREO-A`, `Solar Orbiter`, `GOES SUVI`, `GOES T/EM`, `Aurora`, `Synoptic`, `LYRA`, and `PSP`.
 - **Semantic Data Quality Banner**: Always-visible telemetry health indicator distinguishing `NOMINAL`, `DEGRADED`, and `UNAVAILABLE` states.
 
 ---
@@ -106,7 +114,7 @@ flowchart LR
 ```bash
 git clone https://github.com/Zixc1/solar-mission-control.git
 cd solar-mission-control
-python -m pip install -e .
+python -m pip install -e ".[plotting,async,service,imagery]"
 ```
 
 Copy and customize the example configuration if needed:
@@ -149,7 +157,7 @@ Or build locally with Docker Compose:
 docker compose -f deployment/compose.yaml up --build
 ```
 
-The container runs as non-root user `smc`, includes `sunpy[map,net]` for SDO/FIDO imagery, and exposes the live dashboard and JSON/SSE endpoints on port `8080`.
+The container runs as non-root user `smc`, includes `sunpy[image,map,net,timeseries,visualization]`, `sunkit-instruments`, `reproject`, `glymur`, and `libopenjp2-7` for SDO/JSOC FITS, GOES-XRS/SUVI, LYTAF, and Helioviewer JP2 imagery, and exposes the live dashboard and JSON/SSE endpoints on port `8080`.
 
 ### Static Site Export & Standalone Distribution
 
@@ -194,6 +202,8 @@ python -m unittest discover -s tests/security -t . -p "test_*.py"
 4. Perreault, P., & Akasofu, S.-I. (1978). *A study of geomagnetic storms*. Geophysical Journal International, 54(3), 547–573.
 5. Vršnak, B., Žic, T., Vrbanec, D., Temmer, M., Rollett, T., Möstl, C., et al. (2013). *Propagation of interplanetary coronal mass ejections: The drag-based model*. Solar Physics, 285(1–2), 295–315.
 6. Starkov, G. V. (1994). *Mathematical model of the auroral boundaries*. Geomagnetism and Aeronomy, 34(3), 331–336.
+7. White, S. M., Thomas, R. J., & Schwartz, R. A. (2005). *Updated expressions for determining temperatures and emission measures from GOES soft X-ray measurements*. Solar Physics, 227(2), 231–248.
+8. **2025–2026 Literature Catalog**: See [2025–2026 Space Weather Literature & Feature Roadmap](docs/scientific_references_2025_2026.md) for recent flare topology (SHARP/PIL, winding/helicity), halo-CME, SEP (Type-III/SEPNET), and geomagnetic-storm (prolonged southward IMF, HELIOSICA, upstream SolO) references.
 
 ---
 
