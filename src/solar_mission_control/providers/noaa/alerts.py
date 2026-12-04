@@ -30,6 +30,8 @@ def _classify_alert_severity(message: str) -> str:
 
 def _classify_alert_type(message: str) -> str:
     upper = (message or "").upper()
+    if any(tok in upper for tok in ("TYPE II", "TYPE III", "ALTTP2", "ALTTP3", "RADIO")):
+        return "Radio Burst"
     if any(tok in upper for tok in ("FLR", "X-RAY", "FLARE")):
         return "Solar Flare"
     if "CME" in upper:
@@ -56,6 +58,50 @@ def _extract_swpc_valid_to(message: str) -> Optional[datetime]:
         return datetime.strptime(" ".join(match.group(1).split()), "%Y %b %d %H%M").replace(tzinfo=timezone.utc)
     except ValueError:
         return None
+
+
+def extract_radio_burst_triggers(
+    alerts: Sequence[Dict[str, Any]],
+    *,
+    reference_time: Optional[datetime] = None,
+    window_hours: float = 24.0,
+) -> Dict[str, Any]:
+    """Extract Type-II (CME shock) and Type-III (SEP electron-beam early warning) radio burst flags."""
+    now = ensure_utc(reference_time) if reference_time is not None else utcnow()
+    cutoff = now - timedelta(hours=max(1.0, float(window_hours)))
+    type_ii_count = 0
+    type_iii_count = 0
+    latest_ii: Optional[datetime] = None
+    latest_iii: Optional[datetime] = None
+
+    for item in alerts or ():
+        if not isinstance(item, dict):
+            continue
+        text = str(item.get("message") or item.get("product_text") or "")
+        pid = str(item.get("product_id") or "").upper()
+        upper = text.upper()
+        issued = parse_utc_timestamp(item.get("issue_datetime") or item.get("issue_time") or item.get("time_tag"))
+        if issued is not None and (issued < cutoff or issued > now + timedelta(minutes=15)):
+            continue
+        is_ii = bool(re.search(r"\bTYPE\s+II\b", upper)) or ("ALTTP2" in pid) or ("ALTTP2" in upper)
+        is_iii = bool(re.search(r"\bTYPE\s+III\b", upper)) or ("ALTTP3" in pid) or ("ALTTP3" in upper)
+        if is_ii:
+            type_ii_count += 1
+            if issued is not None and (latest_ii is None or issued > latest_ii):
+                latest_ii = issued
+        if is_iii:
+            type_iii_count += 1
+            if issued is not None and (latest_iii is None or issued > latest_iii):
+                latest_iii = issued
+
+    return {
+        "type_ii_active": type_ii_count > 0,
+        "type_iii_active": type_iii_count > 0,
+        "type_ii_count": type_ii_count,
+        "type_iii_count": type_iii_count,
+        "latest_type_ii_utc": latest_ii.isoformat() if latest_ii else None,
+        "latest_type_iii_utc": latest_iii.isoformat() if latest_iii else None,
+    }
 
 
 def classify_swpc_alerts(
@@ -111,6 +157,7 @@ def classify_swpc_alerts(
         "active_count": len(active),
         "recent_72h_count": len(recent_72h),
         "by_severity": by_severity,
+        "radio_bursts": extract_radio_burst_triggers(alerts, reference_time=now),
     }
 
 

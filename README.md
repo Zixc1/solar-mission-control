@@ -51,6 +51,8 @@ All physical diagnostics are implemented as pure, unit-tested functions in `src/
   $$\Phi_{\text{Boyle}} = 10^{-4} V^2 + 11.7 \, B_T \sin^3\!\left(\frac{\theta_c}{2}\right) \quad [\text{kV}]$$
 - **Akasofu Epsilon Parameter** (Perreault & Akasofu, 1978, with $l_0 = 7\,R_E$):
   $$\varepsilon = \frac{4\pi}{\mu_0} \, V \, B^2 \, l_0^2 \, \sin^4\!\left(\frac{\theta_c}{2}\right) \quad [\text{GW}]$$
+- **Prolonged Southward IMF & Cumulative Energy Injection** (`science/coupling.py`, `nowcasting/features.py`):
+  Tracks trailing 6 h / 12 h cumulative hours with $B_z < -5\ \text{nT}$ and $-10\ \text{nT}$, solar wind speed variability $\sigma_V$, and time-integrated $\int \varepsilon\,dt$ (GJ), $\int \text{Newell}\,dt$, and $\int E_y^+\,dt$ (also surfaced in the `dynamic_coupling_ridge` shadow candidate).
 
 ### 2. Magnetopause Standoff & Shock Coplanarity (`science/magnetopause.py`, `science/shock_analysis.py`)
 - **Shue et al. (1998) Subsolar Magnetopause Standoff**:
@@ -176,7 +178,7 @@ python -m unittest discover -s tests/security -t . -p "test_*.py"
 - [Data Contracts](docs/data_contracts.md) · [Missing Data Policy](docs/missing_data_policy.md) · [Source Selection](docs/source_selection.md)
 - [Risk Methodology](docs/risk_methodology.md) · [Forecast Target Semantics](docs/forecast_target_semantics.md) · [Verification Methodology](docs/verification_methodology.md)
 - [Incident Lifecycle](docs/incident_lifecycle.md) · [Replay Guide](docs/replay.md) · [Provenance](docs/provenance.md)
-- [API & SSE Reference](docs/api.md) · [Security Model](docs/security.md) · [Experimental Diagnostics](docs/experimental_diagnostics.md) · [Migration from v5.8](docs/migration_from_v58.md)
+- [API & SSE Reference](docs/api.md) · [Security Model](docs/security.md) · [Experimental Diagnostics](docs/experimental_diagnostics.md) · [2025–2026 Literature & Feature Roadmap](docs/scientific_references_2025_2026.md) · [Migration from v5.8](docs/migration_from_v58.md)
 
 ### JSON Schemas & Notebooks
 - **Schemas (`schemas/`)**: [config](schemas/config.schema.json) · [snapshot](schemas/snapshot.schema.json) · [observation](schemas/observation.schema.json) · [forecast](schemas/forecast.schema.json) · [incident](schemas/incident.schema.json) · [stream_event](schemas/stream_event.schema.json) · [replay_manifest](schemas/replay_manifest.schema.json)

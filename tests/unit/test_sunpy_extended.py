@@ -321,3 +321,88 @@ class TestSunpyExtended(unittest.TestCase):
         expanded_html = _format_expandable_text(long_msg, preview_chars=120)
         self.assertIn('<details class="note-expand">', expanded_html)
         self.assertIn(long_msg, expanded_html)
+
+    def test_sharp_helicity_twist_rates_and_pil_mask_diagnostics(self) -> None:
+        import numpy as np
+        from solar_mission_control.providers.sunpy.sharp import compute_pil_mask_diagnostics
+
+        class _FakeBlock(list):
+            colnames = ["T_REC", "HARPNUM", "NOAA_ARS", "USFLUX", "CAR_ROT", "MEANJZH", "MEANALP", "MEANSHR", "MEANGAM", "R_VALUE"]
+
+            def show(self):  # type: ignore[no-untyped-def]
+                return self
+
+        res = {
+            "jsoc": _FakeBlock([
+                {
+                    "T_REC": "2026.12.04_10:00:00_TAI",
+                    "HARPNUM": 2001,
+                    "NOAA_ARS": "14588",
+                    "USFLUX": 1.0e22,
+                    "CAR_ROT": 2317,
+                    "MEANJZH": 0.012,
+                    "MEANALP": 0.045,
+                    "MEANSHR": 34.0,
+                    "MEANGAM": 40.0,
+                    "R_VALUE": 3.85,
+                },
+                {
+                    "T_REC": "2026.12.04_12:00:00_TAI",
+                    "HARPNUM": 2001,
+                    "NOAA_ARS": "14588",
+                    "USFLUX": 9.8e21,
+                    "CAR_ROT": 2317,
+                    "MEANJZH": 0.018,
+                    "MEANALP": 0.060,
+                    "MEANSHR": 38.0,
+                    "MEANGAM": 42.0,
+                    "R_VALUE": 4.10,
+                },
+            ])
+        }
+        chosen = _select_best_sharp_record(res, [{"region": "14588", "m_flare_prob": 40, "x_flare_prob": 10}])
+        self.assertIsNotNone(chosen)
+        self.assertEqual(chosen["meanjzh"], 0.018)
+        self.assertEqual(chosen["meanalp"], 0.060)
+        self.assertEqual(chosen["r_value"], 4.10)
+        self.assertEqual(chosen["evolution_window_hours"], 2.0)
+        self.assertEqual(chosen["d_meanshr_deg_per_hr"], 2.0)
+        self.assertEqual(chosen["d_meangam_deg_per_hr"], 1.0)
+        self.assertLess(chosen["d_usflux_pct_per_hr"], 0.0)
+
+        dipole = np.zeros((16, 16), dtype=float)
+        dipole[:, :8] = 500.0
+        dipole[:, 8:] = -500.0
+        pil = compute_pil_mask_diagnostics(dipole, threshold_g=150.0, dilation_px=1)
+        self.assertTrue(pil["available"])
+        self.assertGreater(pil["pil_pixel_count"], 0)
+        self.assertGreater(pil["pil_unsigned_flux_mx"], 0.0)
+        self.assertGreater(pil["pil_max_grad_g_per_mm"], 0.0)
+
+    def test_flare_history_and_radio_burst_triggers(self) -> None:
+        from solar_mission_control.providers.noaa.alerts import extract_radio_burst_triggers
+        from solar_mission_control.science.flare_history import summarize_flare_history
+
+        now = datetime(2026, 12, 4, 18, 0, tzinfo=timezone.utc)
+        flares = [
+            {"peak_time": (now - timedelta(hours=3)).isoformat(), "class_type": "M2.5"},
+            {"peak_time": (now - timedelta(hours=10)).isoformat(), "class_type": "C4.0"},
+            {"peak_time": (now - timedelta(hours=40)).isoformat(), "class_type": "X1.0"},
+        ]
+        fh = summarize_flare_history(flares, reference_time=now)
+        self.assertEqual(fh["c_count_24h"], 1)
+        self.assertEqual(fh["m_count_24h"], 1)
+        self.assertEqual(fh["x_count_24h"], 0)
+        self.assertEqual(fh["m_plus_count_72h"], 2)
+        self.assertEqual(fh["cumulative_flare_index_24h"], 29.0)
+        self.assertEqual(fh["strongest_class_24h"], "M2.5")
+
+        alerts = [
+            {"product_id": "ALTTP2", "issue_datetime": (now - timedelta(hours=2)).isoformat(), "message": "ALERT: Type II Radio Emission"},
+            {"product_id": "ALTTP3", "issue_datetime": (now - timedelta(hours=1)).isoformat(), "message": "ALERT: Type III Radio Emission"},
+        ]
+        rb = extract_radio_burst_triggers(alerts, reference_time=now)
+        self.assertTrue(rb["type_ii_active"])
+        self.assertTrue(rb["type_iii_active"])
+        self.assertEqual(rb["type_ii_count"], 1)
+        self.assertEqual(rb["type_iii_count"], 1)

@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Dict, List, Optional, Sequence
 
 from solar_mission_control.domain.telemetry import DstObservation, KpObservation, SolarWindData
@@ -25,6 +26,11 @@ class HourlyFeatureVector:
     newell: float
     dst_nt: float
     kp: Optional[float] = None
+    southward_bz5_hours_6h: float = 0.0
+    southward_bz10_hours_6h: float = 0.0
+    cum_newell_6h: float = 0.0
+    cum_ey_pos_6h: float = 0.0
+    speed_std_6h: float = 0.0
 
 
 def build_hourly_features(
@@ -53,6 +59,18 @@ def build_hourly_features(
         ey = dawn_dusk_electric_field_mv_m(speed, bz) or 0.0
         nc = newell_coupling(speed, by, bz) or 0.0
         kp_obs = kp_by_hr.get(hr)
+        win_start = hr - timedelta(hours=5)
+        recent = [prev for prev in vectors if prev.hour >= win_start]
+        bz5_6h = float(sum(1 for p in recent if p.bz_nt < -5.0) + (1 if float(bz) < -5.0 else 0))
+        bz10_6h = float(sum(1 for p in recent if p.bz_nt < -10.0) + (1 if float(bz) < -10.0 else 0))
+        cum_nc_6h = float(sum(p.newell for p in recent) + float(nc))
+        cum_ey_6h = float(sum(max(0.0, p.ey_mv_m) for p in recent) + max(0.0, float(ey)))
+        speeds = [p.speed_kms for p in recent] + [float(speed)]
+        if len(speeds) >= 2:
+            mean_v = sum(speeds) / len(speeds)
+            std_v = math.sqrt(sum((sv - mean_v) ** 2 for sv in speeds) / len(speeds))
+        else:
+            std_v = 0.0
         vectors.append(
             HourlyFeatureVector(
                 hour=hr,
@@ -66,6 +84,11 @@ def build_hourly_features(
                 newell=float(nc),
                 dst_nt=float(d_obs.dst),
                 kp=float(kp_obs.kp) if kp_obs is not None else None,
+                southward_bz5_hours_6h=bz5_6h,
+                southward_bz10_hours_6h=bz10_6h,
+                cum_newell_6h=round(cum_nc_6h, 2),
+                cum_ey_pos_6h=round(cum_ey_6h, 3),
+                speed_std_6h=round(std_v, 2),
             )
         )
     return vectors

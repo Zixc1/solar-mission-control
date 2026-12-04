@@ -18,7 +18,13 @@ from solar_mission_control.nowcasting.features import HourlyFeatureVector, build
 from solar_mission_control.nowcasting.issuance import compute_input_snapshot_id
 from solar_mission_control.nowcasting.model_registry import ModelRecord
 from solar_mission_control.nowcasting.physical_model import dst_to_kp_estimate, predict_dst_physical
-from solar_mission_control.nowcasting.ridge_model import RidgeModelState, fit_ridge_dst, predict_ridge_dst
+from solar_mission_control.nowcasting.ridge_model import (
+    RidgeModelState,
+    fit_dynamic_coupling_ridge_dst,
+    fit_ridge_dst,
+    predict_dynamic_coupling_ridge_dst,
+    predict_ridge_dst,
+)
 from solar_mission_control.nowcasting.target_intervals import dst_hourly_target, kp_future_complete_interval
 from solar_mission_control.processing.l1_selection import L1SourceSelection
 
@@ -89,6 +95,14 @@ def issue_candidate_forecast(
         "dst_nt": round(latest.dst_nt, 2),
         "kp": round(latest.kp, 2) if latest.kp is not None else None,
     }
+    if spec.mode == "dynamic_coupling_ridge":
+        inputs_dict.update({
+            "southward_bz5_hours_6h": round(latest.southward_bz5_hours_6h, 2),
+            "southward_bz10_hours_6h": round(latest.southward_bz10_hours_6h, 2),
+            "cum_newell_6h": round(latest.cum_newell_6h, 1),
+            "cum_ey_pos_6h": round(latest.cum_ey_pos_6h, 3),
+            "speed_std_6h": round(latest.speed_std_6h, 2),
+        })
     snap_id = compute_input_snapshot_id(
         latest.hour.isoformat(),
         latest.hour.isoformat(),
@@ -135,6 +149,20 @@ def issue_candidate_forecast(
             point = phys_val
             members = {"physical": phys_val}
             fallback_mode = "single_member_physical"
+        elif spec.mode == "dynamic_coupling_ridge":
+            dyn_state = fit_dynamic_coupling_ridge_dst(
+                vectors,
+                h_int,
+                min_samples=max(12, min(config.nowcasting.min_training_samples, 24)),
+            )
+            if dyn_state is not None:
+                point = predict_dynamic_coupling_ridge_dst(dyn_state, latest)
+                members = {"dynamic_coupling_ridge": point}
+                fallback_mode = "dynamic_coupling_ridge"
+            else:
+                point = pers_val
+                members = {"persistence": pers_val}
+                fallback_mode = "persistence_only_fallback"
         elif spec.mode == "ridge_only":
             if ridge_val is not None:
                 point = ridge_val

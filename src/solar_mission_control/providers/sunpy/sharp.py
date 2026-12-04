@@ -2,12 +2,86 @@
 
 from __future__ import annotations
 
+import math
 import warnings
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
+import numpy as np
+
 from solar_mission_control.providers.sunpy.imagery import _build_fast_parfive_downloader, _fido_file_count, _parse_fido_time
+
+
+def _opt_float(val: Any) -> Optional[float]:
+    if val is None or isinstance(val, bool):
+        return None
+    try:
+        out = float(val)
+    except (TypeError, ValueError):
+        return None
+    return out if math.isfinite(out) else None
+
+
+def compute_pil_mask_diagnostics(
+    magnetogram_2d: Any,
+    *,
+    threshold_g: float = 150.0,
+    dilation_px: int = 2,
+    pixel_scale_mm: float = 0.36,
+) -> Dict[str, Any]:
+    """Compute pure-NumPy Polarity Inversion Line (PIL) mask, unsigned flux, and gradient metrics."""
+    arr = np.asarray(magnetogram_2d, dtype=float)
+    if arr.ndim != 2 or arr.shape[0] < 3 or arr.shape[1] < 3:
+        return {"available": False, "pil_pixel_count": 0, "threshold_g": float(threshold_g)}
+
+    valid = np.isfinite(arr)
+    if not np.any(valid):
+        return {"available": False, "pil_pixel_count": 0, "threshold_g": float(threshold_g)}
+
+    clean = np.where(valid, arr, 0.0)
+    pos = clean >= float(threshold_g)
+    neg = clean <= -float(threshold_g)
+
+    rad = max(1, int(dilation_px))
+    def _dilate(mask: np.ndarray) -> np.ndarray:
+        padded = np.pad(mask, rad, mode="constant", constant_values=False)
+        h, w = mask.shape
+        out = np.zeros_like(mask, dtype=bool)
+        for dy in range(-rad, rad + 1):
+            for dx in range(-rad, rad + 1):
+                y0 = rad + dy
+                x0 = rad + dx
+                out |= padded[y0 : y0 + h, x0 : x0 + w]
+        return out
+
+    pil_mask = _dilate(pos) & _dilate(neg) & valid
+    pil_count = int(np.count_nonzero(pil_mask))
+    if pil_count == 0:
+        return {
+            "available": True,
+            "pil_pixel_count": 0,
+            "pil_length_mm": 0.0,
+            "pil_unsigned_flux_mx": 0.0,
+            "pil_max_grad_g_per_mm": None,
+            "pil_mean_grad_g_per_mm": None,
+            "threshold_g": float(threshold_g),
+        }
+
+    gy, gx = np.gradient(clean)
+    grad_mag = np.hypot(gy, gx) / max(1e-6, float(pixel_scale_mm))
+    pil_grad = grad_mag[pil_mask]
+    px_area_cm2 = (float(pixel_scale_mm) * 1.0e8) ** 2
+    pil_flux_mx = float(np.sum(np.abs(clean[pil_mask])) * px_area_cm2)
+    return {
+        "available": True,
+        "pil_pixel_count": pil_count,
+        "pil_length_mm": round(pil_count * float(pixel_scale_mm), 2),
+        "pil_unsigned_flux_mx": pil_flux_mx,
+        "pil_max_grad_g_per_mm": round(float(np.max(pil_grad)), 2),
+        "pil_mean_grad_g_per_mm": round(float(np.mean(pil_grad)), 2),
+        "threshold_g": float(threshold_g),
+    }
 
 
 def _row_to_dict(row: Any, colnames: Sequence[str]) -> Dict[str, Any]:
@@ -102,16 +176,40 @@ def _select_best_sharp_record(
             "t_rec_dt": t_dt,
             "noaa_ars": noaa_ars or None,
             "car_rot": row_d.get("car_rot"),
-            "usflux": row_d.get("usflux"),
-            "totusjz": row_d.get("totusjz"),
-            "totpot": row_d.get("totpot"),
-            "meangam": row_d.get("meangam"),
+            "usflux": _opt_float(row_d.get("usflux")),
+            "totusjz": _opt_float(row_d.get("totusjz")),
+            "totpot": _opt_float(row_d.get("totpot")),
+            "meangam": _opt_float(row_d.get("meangam")),
+            "meanjzh": _opt_float(row_d.get("meanjzh")),
+            "meanalp": _opt_float(row_d.get("meanalp")),
+            "meanshr": _opt_float(row_d.get("meanshr")),
+            "r_value": _opt_float(row_d.get("r_value")),
+            "absnjzh": _opt_float(row_d.get("absnjzh")),
         }))
 
     if not candidates:
         return None
     candidates.sort(key=lambda c: (c[0], c[1], c[2]), reverse=True)
-    return candidates[0][3]
+    best = dict(candidates[0][3])
+    same_harp = sorted(
+        [c[3] for c in candidates if c[3]["harpnum"] == best["harpnum"]],
+        key=lambda r: r["t_rec_dt"],
+    )
+    if len(same_harp) >= 2:
+        earliest, latest = same_harp[0], same_harp[-1]
+        dt_hours = (latest["t_rec_dt"] - earliest["t_rec_dt"]).total_seconds() / 3600.0
+        if dt_hours >= 0.25:
+            best["evolution_window_hours"] = round(dt_hours, 2)
+            if latest.get("meanshr") is not None and earliest.get("meanshr") is not None:
+                best["d_meanshr_deg_per_hr"] = round((latest["meanshr"] - earliest["meanshr"]) / dt_hours, 3)
+            if latest.get("meangam") is not None and earliest.get("meangam") is not None:
+                best["d_meangam_deg_per_hr"] = round((latest["meangam"] - earliest["meangam"]) / dt_hours, 3)
+            if latest.get("usflux") is not None and earliest.get("usflux") is not None and abs(earliest["usflux"]) > 0.0:
+                best["d_usflux_pct_per_hr"] = round(
+                    100.0 * (latest["usflux"] - earliest["usflux"]) / (abs(earliest["usflux"]) * dt_hours),
+                    3,
+                )
+    return best
 
 
 def _render_sharp_fits(fits_path: Path, dest_png: Path, meta: Dict[str, Any]) -> str:
@@ -123,6 +221,10 @@ def _render_sharp_fits(fits_path: Path, dest_png: Path, meta: Dict[str, Any]) ->
     smap = sunpy.map.Map(str(fits_path))
     if isinstance(smap, list):
         smap = smap[0]
+    try:
+        meta["pil_diagnostics"] = compute_pil_mask_diagnostics(smap.data)
+    except Exception:
+        meta["pil_diagnostics"] = {"available": False}
     obs = smap.date.to_datetime(timezone.utc)
     if obs.tzinfo is None:
         obs = obs.replace(tzinfo=timezone.utc)
@@ -256,6 +358,18 @@ def acquire_sharp_patch_plate(
             "car_rot": chosen.get("car_rot"),
             "usflux": chosen.get("usflux"),
             "totusjz": chosen.get("totusjz"),
+            "totpot": chosen.get("totpot"),
+            "meangam": chosen.get("meangam"),
+            "meanjzh": chosen.get("meanjzh"),
+            "meanalp": chosen.get("meanalp"),
+            "meanshr": chosen.get("meanshr"),
+            "r_value": chosen.get("r_value"),
+            "absnjzh": chosen.get("absnjzh"),
+            "evolution_window_hours": chosen.get("evolution_window_hours"),
+            "d_meanshr_deg_per_hr": chosen.get("d_meanshr_deg_per_hr"),
+            "d_meangam_deg_per_hr": chosen.get("d_meangam_deg_per_hr"),
+            "d_usflux_pct_per_hr": chosen.get("d_usflux_pct_per_hr"),
+            "pil_diagnostics": chosen.get("pil_diagnostics"),
             "observation_time_utc": obs_iso,
         }
         return plate, meta

@@ -24,6 +24,7 @@ from solar_mission_control.reporting.sections import (
     build_quality_section,
 )
 from solar_mission_control.reporting.text_report import compute_system_impacts, render_text_report
+from solar_mission_control.science.flare_history import summarize_flare_history
 
 
 def _load_template(rel_path: str) -> str:
@@ -1163,6 +1164,7 @@ def render_html_dashboard(
         if analogs
         else "Quiet / nominal conditions — no historical storm analog triggered."
     )
+    ref_dt = parse_utc_timestamp(snap.get("generated_at")) or utcnow()
     sci_ctx = diag.get("science_context") or {}
     hek_sum = sci_ctx.get("hek_summary") or {}
     hek_counts = hek_sum.get("counts") or {}
@@ -1175,11 +1177,30 @@ def render_html_dashboard(
     goes_tem_ctx = sci_ctx.get("goes_xrs_tem") or {}
     reproj_ctx = sci_ctx.get("hmi_reprojection") or {}
     lytaf_ctx = (sci_ctx.get("lyra") or {}).get("lytaf") or {}
-    sharp_line = (
-        f"HARP {sharp_ctx.get('harpnum')} (NOAA {sharp_ctx.get('noaa_ars') or 'N/A'})"
-        if sharp_ctx.get("available")
-        else "Unavailable / JSOC pending"
+    flare_hist = summarize_flare_history((evs.get("events") or {}).get("flares") or (), reference_time=ref_dt)
+    radio_bursts = ((diag.get("conditions_extra") or {}).get("swpc_alerts") or {}).get("radio_bursts") or {}
+    if sharp_ctx.get("available"):
+        sharp_parts = [f"HARP {sharp_ctx.get('harpnum')} (NOAA {sharp_ctx.get('noaa_ars') or 'N/A'})"]
+        if sharp_ctx.get("meanjzh") is not None:
+            sharp_parts.append(f"Jzh {format_number(sharp_ctx.get('meanjzh'), '.3f')}")
+        if sharp_ctx.get("r_value") is not None:
+            sharp_parts.append(f"R {format_number(sharp_ctx.get('r_value'), '.2f')}")
+        pil_diag = sharp_ctx.get("pil_diagnostics") or {}
+        if pil_diag.get("available") and pil_diag.get("pil_length_mm") is not None:
+            sharp_parts.append(f"PIL {format_number(pil_diag.get('pil_length_mm'), '.1f')} Mm")
+        sharp_line = " | ".join(sharp_parts)
+    else:
+        sharp_line = "Unavailable / JSOC pending"
+    flare_hist_line = (
+        f"{flare_hist['m_count_24h']}M / {flare_hist['x_count_24h']}X "
+        f"(CFI {format_number(flare_hist['cumulative_flare_index_24h'], '.1f')})"
     )
+    rb_flags = []
+    if radio_bursts.get("type_ii_active"):
+        rb_flags.append(f"Type-II ({radio_bursts.get('type_ii_count', 1)})")
+    if radio_bursts.get("type_iii_active"):
+        rb_flags.append(f"Type-III ({radio_bursts.get('type_iii_count', 1)})")
+    radio_burst_line = ", ".join(rb_flags) if rb_flags else "None active (24h)"
     solo_line = (
         f"|B| med {format_number(solo_mag_ctx.get('median_bt_nt'), '.1f')} nT (max {format_number(solo_mag_ctx.get('max_bt_nt'), '.1f')} nT)"
         if solo_mag_ctx.get("available")
@@ -1212,7 +1233,8 @@ def render_html_dashboard(
         f'<div class="card"><h3>Magnetosphere Coupling</h3>'
         f'<p>Boyle: <strong>{_esc(format_number(coup.get("polar_cap_potential_kv"), ".1f"))} kV</strong> | '
         f'Akasofu eps: <strong>{_esc(format_number(coup.get("akasofu_epsilon_gw"), ".1f"))} GW</strong></p>'
-        f'<p class="muted">FAC Index: {_esc(format_number(coup.get("fac_activity_index"), ".2f"))}/10 | Newell: {_esc(format_number(coup.get("newell_coupling"), ".1f"))}</p></div>'
+        f'<p class="muted">FAC Index: {_esc(format_number(coup.get("fac_activity_index"), ".2f"))}/10 | Newell: {_esc(format_number(coup.get("newell_coupling"), ".1f"))}</p>'
+        f'<p class="muted">Bz&lt;-5 (6h): {_esc(format_number(coup.get("southward_bz_lt_5_hours_6h"), ".1f"))} h | Int eps (6h): {_esc(format_number(coup.get("integrated_epsilon_gj_6h"), ".0f"))} GJ</p></div>'
         f'<div class="card"><h3>L1 Shock &amp; Coplanarity</h3>'
         f'<p><strong>{_esc(shk.get("summary", "No shock"))}</strong></p>'
         f'<p class="muted">theta_Bn: {_esc(format_number(shk.get("coplanarity_angle_deg"), ".1f"))} deg | n2/n1: {_esc(format_number(shk.get("density_ratio"), ".2f"))} | B2/B1: {_esc(format_number(shk.get("bt_ratio"), ".2f"))}</p></div>'
@@ -1222,6 +1244,7 @@ def render_html_dashboard(
         f'<p class="muted">Storm Analogs: {_esc(analog_str)}</p></div>'
         f'<div class="card"><h3>SunPy Deep-Space &amp; AR Context</h3>'
         f'<p>HEK: <strong>{int(hek_fl_count or 0)} FL</strong> / {int(hek_ar_count or 0)} AR / {int(hek_ch_count or 0)} CH</p>'
+        f'<p class="muted">24h Flares: {_esc(flare_hist_line)} | Radio: {_esc(radio_burst_line)}</p>'
         f'<p class="muted">HMI SHARP: {_esc(sharp_line)}</p>'
         f'<p class="muted">HMI Reproj: {_esc(reproj_line)}</p>'
         f'<p class="muted">GOES-XRS T/EM: {_esc(goes_tem_line)}</p>'
@@ -1268,7 +1291,6 @@ def render_html_dashboard(
     else:
         incident_cards_html = '<p class="muted">No active operational alert incidents.</p>'
 
-    ref_dt = parse_utc_timestamp(snap.get("generated_at")) or utcnow()
     extra = diag["conditions_extra"]
     swpc_alerts_info = extra.get("swpc_alerts") or {}
     swpc_active = [
