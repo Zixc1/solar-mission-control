@@ -136,11 +136,11 @@
     },
     events: {
       title: "3. Recent Solar Events, Active Regions & CME Kinematics",
-      brief: "72h NASA DONKI flares & CMEs, NOAA active-region flare probabilities, DBM transit modeling, STEREO-A 3D deprojection & F10.7 solar cycle.",
+      brief: "72h NASA DONKI flares & CMEs, NOAA active-region flare probabilities, DBM transit modeling, geometry-based CME speed estimates & F10.7 solar cycle.",
       overview: "Tracks eruptive activity from sunspot active regions (magnetic classes alpha/beta/gamma/delta) through coronal liftoff and heliospheric drag propagation.",
       physics: [
         "Drag-Based Model (DBM, Vrsnak et al. 2013): CME deceleration/acceleration against ambient solar wind w = 400 km/s gives screening arrival ETA and +/- uncertainty window.",
-        "STEREO-A 3D Speed Deprojection combines Earth-line plane-of-sky coronagraph measurements with STEREO-A off-Sun-Earth separation angle to reduce projection bias.",
+        "Geometry-based speed estimate applies single-viewpoint cone/projection screening using source longitude and STEREO-A separation angle to approximate projection bias (not multi-spacecraft stereoscopic 3D reconstruction).",
         "F10.7 cm Radio Flux (2800 MHz, in sfu = 10^-22 W m^-2 Hz^-1) + 13-month smooth benchmarks Solar Cycle progression and thermospheric EUV heating."
       ],
       thresholds: [

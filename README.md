@@ -2,7 +2,7 @@
 
 [![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-3776AB?logo=python&logoColor=white)](https://www.python.org/downloads/)
 [![Docker Hub](https://img.shields.io/badge/docker-zixc1%2Fsolar--mission--control%3A6.0.0-2496ED?logo=docker&logoColor=white)](https://hub.docker.com/r/zixc1/solar-mission-control)
-[![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
+[![License: Proprietary](https://img.shields.io/badge/License-Proprietary-slate.svg)](LICENSE)
 [![CSP Strict](https://img.shields.io/badge/CSP-script--src%20'self'-0ea5e9)](docs/security.md)
 
 **Solar Mission Control 6.0** is an operational, fail-closed heliophysics and space-weather mission console engineered for real-time L1 solar-wind coupling diagnostics, multi-spacecraft CME kinematics, GOES X-ray/proton radiation monitoring, SDO/AIA & LASCO imagery synthesis, and deterministic sector risk assessment.
@@ -61,6 +61,7 @@ All physical diagnostics are implemented as pure, unit-tested functions in `src/
 - **Vršnak et al. (2013) Analytical Drag-Based Model (DBM)** from $r_0 = 21.5\,R_\odot$ to $1\,\text{AU}$ with ambient solar wind $w = 400\text{ km/s}$ and drag parameter $\gamma = 0.2 \times 10^{-7}\text{ km}^{-1}$:
   $$t_{\text{transit}} = \frac{e^{\gamma (1\,\text{AU} - r_0)} - 1}{\gamma \, (V_0 - w)} \quad (\text{and asymptotic limit for } V_0 \approx w)$$
 - **STEREO-A Longitudinal Separation**: Tracked relative to Earth at $22.14^\circ/\text{yr}$ since the `2023-08-12` inferior conjunction.
+- **Geometry-Based Speed Estimate**: Applies single-viewpoint cone/projection screening from source longitude and STEREO-A separation angle to approximate projection bias (explicitly **not** multi-spacecraft stereoscopic 3D reconstruction).
 
 ### 4. Auroral Boundary & Deterministic Sector Risk (`science/auroral_screening.py`, `risk/component_scores.py`)
 - **Equatorward Auroral Boundary** (Starkov / Feldstein screening):
@@ -196,6 +197,6 @@ python -m unittest discover -s tests/security -t . -p "test_*.py"
 
 > **Operational Notice**: Solar Mission Control 6.0 is a research and situational-awareness engineering platform. Official space-weather watches, warnings, and alerts are issued exclusively by **NOAA SWPC** and **NASA CCMC/DONKI**. Never rely solely on unverified experimental metrics for safety-critical spacecraft or grid operations.
 
-Licensed under the [MIT License](LICENSE). See [CHANGELOG.md](CHANGELOG.md), [CONTRIBUTING.md](CONTRIBUTING.md), and [SECURITY.md](SECURITY.md) for project governance.
+Proprietary software — all rights reserved (see [LICENSE](LICENSE)). Viewing and evaluation are permitted; copying, redistribution, modification, sublicensing, or commercial reuse requires prior written permission from the author. See [CHANGELOG.md](CHANGELOG.md), [CONTRIBUTING.md](CONTRIBUTING.md), and [SECURITY.md](SECURITY.md) for project governance.
 
 **Author**: Ahmed.A.E — `ahmed.abdo@science.tanta.edu.eg`

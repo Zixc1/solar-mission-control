@@ -11,7 +11,11 @@ from solar_mission_control.providers.donki.parsers import parse_mpc, parse_rbe
 from solar_mission_control.providers.noaa.active_regions import parse_active_regions_payload
 from solar_mission_control.providers.noaa.alerts import classify_swpc_alerts
 from solar_mission_control.providers.noaa.f107 import parse_f107_cycle_payload
-from solar_mission_control.providers.stereo.geometry import deproject_cme_stereoscopic, estimate_stereo_a_separation_deg
+from solar_mission_control.providers.stereo.geometry import (
+    deproject_cme_stereoscopic,
+    estimate_cme_geometry_speed,
+    estimate_stereo_a_separation_deg,
+)
 from solar_mission_control.transport.fetch_result import FetchResult
 
 
@@ -71,6 +75,10 @@ class TestParsing(unittest.TestCase):
 
         sep = estimate_stereo_a_separation_deg(now)
         self.assertTrue(-180.0 <= sep <= 180.0)
-        deproj = deproject_cme_stereoscopic(CME("cme-1", now - timedelta(hours=12), speed_kms=900.0, longitude_deg=10.0, half_angle_deg=45.0, is_earth_directed=True))
+        cme = CME("cme-1", now - timedelta(hours=12), speed_kms=900.0, longitude_deg=10.0, half_angle_deg=45.0, is_earth_directed=True)
+        geom = estimate_cme_geometry_speed(cme)
+        self.assertIsNotNone(geom)
+        self.assertGreaterEqual(geom["geometry_speed_estimate_kms"], 900.0)
+        deproj = deproject_cme_stereoscopic(cme)
         self.assertIsNotNone(deproj)
-        self.assertGreaterEqual(deproj["v_3d_deprojected_kms"], 900.0)
+        self.assertEqual(deproj["v_3d_deprojected_kms"], geom["geometry_speed_estimate_kms"])

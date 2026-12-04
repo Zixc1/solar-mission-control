@@ -270,11 +270,16 @@ def build_interactive_chart_series(
     transit_pts: List[Dict[str, Any]] = []
     for idx, item in enumerate((cme_arrivals or ())[:8], 1):
         if is_finite_number(item.get("speed_kms")) and item.get("start_time") and item.get("eta_utc"):
+            geom_sp = (
+                item.get("geometry_speed_estimate_kms")
+                if is_finite_number(item.get("geometry_speed_estimate_kms"))
+                else item.get("v_3d_deprojected_kms")
+            )
             arrival_items.append({
                 "idx": idx,
                 "start_time": item.get("start_time"),
                 "speed_kms": round(float(item["speed_kms"]), 1),
-                "v3d_kms": _round_opt(item.get("v_3d_deprojected_kms"), 1),
+                "geometry_speed_estimate_kms": _round_opt(geom_sp, 1),
                 "eta_utc": item.get("eta_utc"),
                 "lower_utc": item.get("lower_utc"),
                 "upper_utc": item.get("upper_utc"),

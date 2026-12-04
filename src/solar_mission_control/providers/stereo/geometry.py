@@ -1,4 +1,4 @@
-"""STEREO-A spacecraft separation geometry & 3D CME de-projection helpers."""
+"""STEREO-A spacecraft separation geometry & single-viewpoint CME geometry-based speed estimate helpers."""
 
 from __future__ import annotations
 
@@ -35,12 +35,12 @@ def estimate_stereo_a_separation_deg(when: Optional[datetime] = None) -> float:
     return sep if sep <= 180.0 else sep - 360.0
 
 
-def deproject_cme_stereoscopic(
+def estimate_cme_geometry_speed(
     cme: CME,
     *,
     ambient_wind_kms: float = 400.0,
 ) -> Optional[Dict[str, Any]]:
-    """Geometry-based 3D CME speed de-projection & transit ETA shift using STEREO-A separation."""
+    """Single-viewpoint geometry-based CME speed estimate & transit ETA screening (not multi-spacecraft stereoscopic reconstruction)."""
     if not is_finite_number(cme.speed_kms) or float(cme.speed_kms or 0.0) <= 0.0:
         return None
     v_pos = float(cme.speed_kms)
@@ -54,22 +54,23 @@ def deproject_cme_stereoscopic(
     stereo_view_angle_rad = math.radians(abs(sep_deg - lon_deg))
     projection_factor = max(0.62, min(1.0, math.sin(central_angle_rad) * 0.65 + math.sin(half_rad) * 0.72))
     if abs(lon_deg) <= 45.0 and math.sin(stereo_view_angle_rad) >= 0.35:
-        v_3d = v_pos / projection_factor
+        v_geom = v_pos / projection_factor
     else:
-        v_3d = max(v_pos, v_pos / max(0.75, math.cos(math.radians(min(40.0, abs(lon_deg))))))
-    v_3d = min(3500.0, round(v_3d, 1))
+        v_geom = max(v_pos, v_pos / max(0.75, math.cos(math.radians(min(40.0, abs(lon_deg))))))
+    v_geom = min(3500.0, round(v_geom, 1))
 
     eta_pos_dt = (
         ensure_utc(cme.estimated_arrival)
         if cme.estimated_arrival is not None
         else (ensure_utc(cme.start_time) + timedelta(hours=dbm_transit_hours(v_pos, ambient_wind_kms=ambient_wind_kms)) if cme.start_time else None)
     )
-    eta_3d_dt = (
-        ensure_utc(cme.start_time) + timedelta(hours=dbm_transit_hours(v_3d, ambient_wind_kms=ambient_wind_kms))
+    eta_geom_dt = (
+        ensure_utc(cme.start_time) + timedelta(hours=dbm_transit_hours(v_geom, ambient_wind_kms=ambient_wind_kms))
         if cme.start_time
         else None
     )
-    eta_shift_hours = round((eta_3d_dt - eta_pos_dt).total_seconds() / 3600.0, 1) if (eta_pos_dt and eta_3d_dt) else None
+    eta_shift_hours = round((eta_geom_dt - eta_pos_dt).total_seconds() / 3600.0, 1) if (eta_pos_dt and eta_geom_dt) else None
+    eta_geom_iso = eta_geom_dt.isoformat() if eta_geom_dt else None
     return {
         "activity_id": cme.activity_id,
         "start_time_utc": ensure_utc(cme.start_time).isoformat() if cme.start_time else None,
@@ -79,10 +80,15 @@ def deproject_cme_stereoscopic(
         "half_angle_deg": round(half_angle, 1),
         "stereo_a_separation_deg": round(sep_deg, 1),
         "v_pos_kms": round(v_pos, 1),
-        "v_3d_deprojected_kms": v_3d,
-        "projection_bias_kms": round(v_3d - v_pos, 1),
+        "geometry_speed_estimate_kms": v_geom,
+        "v_3d_deprojected_kms": v_geom,
+        "projection_bias_kms": round(v_geom - v_pos, 1),
         "eta_pos_utc": eta_pos_dt.isoformat() if eta_pos_dt else None,
-        "eta_3d_utc": eta_3d_dt.isoformat() if eta_3d_dt else None,
+        "eta_geometry_utc": eta_geom_iso,
+        "eta_3d_utc": eta_geom_iso,
         "eta_shift_hours": eta_shift_hours,
         "method": "stereo_a_geometry_screening",
     }
+
+
+deproject_cme_stereoscopic = estimate_cme_geometry_speed

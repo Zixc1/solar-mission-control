@@ -3,7 +3,7 @@
 Experimental diagnostics include:
 - Shue et al. (1998) magnetopause standoff distance
 - Rankine-Hugoniot shock screening
-- Single-viewpoint CME geometric deprojection (explicitly labeled non-stereoscopic)
+- Geometry-based speed estimate for CMEs (single-viewpoint geometric projection screening; explicitly NOT multi-spacecraft stereoscopic reconstruction)
 - Drag-Based Model CME transit uncertainty (km/s units)
 - L1 inter-spacecraft spread sensitivity
 - Optional Parker Solar Probe (subprocess-isolated PySPEDAS/CDAWeb), STEREO-A, LYRA, and local SunPy Map/TimeSeries context

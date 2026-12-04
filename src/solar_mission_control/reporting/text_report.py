@@ -122,7 +122,7 @@ def render_text_report(
 
     feeds = list((dq.get("feeds") or {}).values())
     usable_feeds = sum(1 for f in feeds if f.get("quality_status") == "VALID")
-    conf_pct = round((usable_feeds / len(feeds)) * 100.0) if feeds else (100 if qual["required_ready"] else 0)
+    feed_avail_pct = round((usable_feeds / len(feeds)) * 100.0) if feeds else (100 if qual["required_ready"] else 0)
 
     raw_score = risk.get("score")
     obs_only = risk.get("observations_only_score")
@@ -149,7 +149,7 @@ def render_text_report(
         "-" * 80,
         f"  BLENDED RISK:      {exec_sec['level']} ({exec_sec['score_display']}) [{exec_sec['assessment_status']}]",
         f"  FORECAST OUTLOOK:  {fc['outlook_level']} ({fc['outlook_summary']})",
-        f"  Feed Confidence:   {conf_pct}% ({usable_feeds}/{len(feeds) or 1} usable feeds)",
+        f"  Feed Availability: {feed_avail_pct}% ({usable_feeds}/{len(feeds) or 1} usable feeds)",
         "",
         "  BLENDED SCORE COMPOSITION:",
         f"    Observation component: {format_number(obs_only, '.1f')}/100 (GOES, RTSW, SWPC)",
@@ -301,9 +301,14 @@ def render_text_report(
     if cme_arrivals:
         lines.extend(["", "-" * 80, "                     5. CME ARRIVAL-WINDOW SCREENING", "-" * 80])
         for c in cme_arrivals[:8]:
-            v3d = f" | 3D={c['v_3d_deprojected_kms']:.0f} km/s" if is_finite_number(c.get("v_3d_deprojected_kms")) else ""
+            geom_sp = (
+                c.get("geometry_speed_estimate_kms")
+                if is_finite_number(c.get("geometry_speed_estimate_kms"))
+                else c.get("v_3d_deprojected_kms")
+            )
+            v_geom = f" | Geometry-based speed estimate={float(geom_sp):.0f} km/s" if is_finite_number(geom_sp) else ""
             lines.append(
-                f"    Launch {str(c.get('start_time', ''))[:16]} | POS={format_number(c.get('speed_kms'), '.0f')} km/s{v3d} "
+                f"    Launch {str(c.get('start_time', ''))[:16]} | POS={format_number(c.get('speed_kms'), '.0f')} km/s{v_geom} "
                 f"| ETA {str(c.get('eta_utc', ''))[:16]} (+/-{c.get('uncertainty_hours', 10):.0f}h) "
                 f"| p10..p90: {str(c.get('p10_arrival_utc') or 'N/A')[:16]}..{str(c.get('p90_arrival_utc') or 'N/A')[:16]} | {c.get('method')}"
             )

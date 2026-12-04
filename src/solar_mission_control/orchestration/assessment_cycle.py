@@ -24,7 +24,7 @@ from solar_mission_control.processing.l1_validation import L1FleetValidation, va
 from solar_mission_control.processing.quality_assessment import assess_data_quality, build_measurements
 from solar_mission_control.processing.timestamps import parse_utc_timestamp
 from solar_mission_control.reporting.formatting import format_hours_days
-from solar_mission_control.providers.stereo.geometry import deproject_cme_stereoscopic, estimate_stereo_a_separation_deg
+from solar_mission_control.providers.stereo.geometry import estimate_cme_geometry_speed, estimate_stereo_a_separation_deg
 from solar_mission_control.publication.serialization import json_safe_value
 from solar_mission_control.risk.engine import RiskEngine
 from solar_mission_control.risk.timeline import build_risk_timeline, compute_risk_trend_24h
@@ -162,15 +162,18 @@ def _compute_cme_arrivals(acquired: AcquiredTelemetry, now: datetime) -> List[Di
             unc_h = 8.0 if float(sp) >= 1500.0 else (10.0 if float(sp) >= 900.0 else 14.0)
             method = "Drag-based screening estimate"
         dist = estimate_cme_arrival_uncertainty(cme_obj, n_samples=120, seed=42)
-        deproj = deproject_cme_stereoscopic(cme_obj)
+        deproj = estimate_cme_geometry_speed(cme_obj)
+        geom_speed = deproj.get("geometry_speed_estimate_kms") if deproj else None
         transit_hours = round((eta_dt - start_dt).total_seconds() / 3600.0, 2)
         hours_until = round((eta_dt - now).total_seconds() / 3600.0, 1)
         out.append({
             "activity_id": cme_obj.activity_id,
             "start_time": start_dt.isoformat(),
             "speed_kms": round(float(sp), 1),
-            "v_3d_deprojected_kms": deproj.get("v_3d_deprojected_kms") if deproj else None,
+            "geometry_speed_estimate_kms": geom_speed,
+            "v_3d_deprojected_kms": geom_speed,
             "stereo_a_separation_deg": deproj.get("stereo_a_separation_deg") if deproj else None,
+            "eta_geometry_utc": deproj.get("eta_geometry_utc") if deproj else None,
             "eta_3d_utc": deproj.get("eta_3d_utc") if deproj else None,
             "eta_utc": eta_dt.isoformat(),
             "lower_utc": (eta_dt - timedelta(hours=unc_h)).isoformat(),
@@ -219,11 +222,15 @@ def _build_threats(
     for cme in upcoming_cmes:
         h = float(cme["hours_until_arrival"])
         dur = format_hours_days(h)
-        v3d = cme.get("v_3d_deprojected_kms")
-        if is_finite_number(v3d):
+        v_geom = (
+            cme.get("geometry_speed_estimate_kms")
+            if is_finite_number(cme.get("geometry_speed_estimate_kms"))
+            else cme.get("v_3d_deprojected_kms")
+        )
+        if is_finite_number(v_geom):
             threats.append(
                 f"Earth-directed CME — ETA in ~{dur} "
-                f"(POS {int(round(float(cme['speed_kms'])))} km/s | 3D {int(round(float(v3d)))} km/s)"
+                f"(POS {int(round(float(cme['speed_kms'])))} km/s | Geometry-based speed estimate {int(round(float(v_geom)))} km/s)"
             )
         else:
             threats.append(

@@ -812,7 +812,12 @@ def _render_events_section(snap: Dict[str, Any], diag: Dict[str, Any]) -> str:
     if cme_arrivals:
         cards = []
         for idx, c in enumerate(cme_arrivals[:6], 1):
-            v3d = f"{format_number(c.get('v_3d_deprojected_kms'), '.0f')} km/s" if is_finite_number(c.get("v_3d_deprojected_kms")) else "N/A"
+            geom_sp = (
+                c.get("geometry_speed_estimate_kms")
+                if is_finite_number(c.get("geometry_speed_estimate_kms"))
+                else c.get("v_3d_deprojected_kms")
+            )
+            v_geom = f"{format_number(geom_sp, '.0f')} km/s" if is_finite_number(geom_sp) else "N/A"
             h_until = c.get("hours_until_arrival")
             status_str = format_cme_eta_phrase(float(h_until), str(c.get("eta_utc") or "")) if is_finite_number(h_until) else "N/A"
             cards.append(
@@ -821,7 +826,7 @@ def _render_events_section(snap: Dict[str, Any], diag: Dict[str, Any]) -> str:
                 f'<dt>Status / ETA</dt><dd><strong>{_esc(status_str)}</strong></dd>'
                 f'<dt>Launch</dt><dd>{_esc(str(c.get("start_time") or "N/A")[:16])} UTC</dd>'
                 f'<dt>POS Speed</dt><dd>{_esc(format_number(c.get("speed_kms"), ".0f"))} km/s</dd>'
-                f'<dt>3D Speed (STEREO)</dt><dd>{_esc(v3d)}</dd>'
+                f'<dt>Geometry-based speed estimate</dt><dd>{_esc(v_geom)}</dd>'
                 f'<dt>ETA Window</dt><dd>{_esc(str(c.get("lower_utc") or "")[:16])} .. {_esc(str(c.get("upper_utc") or "")[:16])}</dd>'
                 f'<dt>Method</dt><dd>{_esc(c.get("method") or "Screening")}</dd>'
                 f'</dl></article>'
@@ -1221,7 +1226,7 @@ def render_html_dashboard(
 
     usable_n = sum(1 for f in dq_feeds if f.get("quality_status") == "VALID")
     total_n = len(dq_feeds) or 1
-    conf_pct = round((usable_n / total_n) * 100.0) if dq_feeds else (100 if qual["required_ready"] else 0)
+    feed_avail_pct = round((usable_n / total_n) * 100.0) if dq_feeds else (100 if qual["required_ready"] else 0)
     probs = extra.get("flare_probabilities") or {}
     upcoming_cme_n = sum(
         1 for c in diag["cme_arrivals"]
@@ -1235,7 +1240,7 @@ def render_html_dashboard(
         f'<article class="card"><h3>Main concern</h3><div class="big">{_esc(exec_sec["dominant_factor"])}</div>'
         f'<p class="muted">{_esc((exec_sec["concerns"] or ["None"])[0])}</p></article>'
         f'<article class="card"><h3>Data status</h3><div class="big">{usable_n}/{total_n}</div>'
-        f'<p class="muted">Confidence {conf_pct}% | DONKI: {_esc(qual["donki_status"])}</p></article>'
+        f'<p class="muted">Feed availability {feed_avail_pct}% | DONKI: {_esc(qual["donki_status"])}</p></article>'
     )
     threats_html = (
         '<ul class="threat-list">' + "".join(f"<li>{_esc(t)}</li>" for t in diag["threats"][:8]) + "</ul>"

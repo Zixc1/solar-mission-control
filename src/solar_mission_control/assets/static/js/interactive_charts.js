@@ -274,6 +274,12 @@
     } else if (key === "active_regions" && d.items) {
       rows.push("region,location,area_msh,mag_class,c_prob,m_prob,x_prob");
       d.items.forEach(function (p) { rows.push([p.region, p.location, p.area, p.mag_class, p.c, p.m, p.x].join(",")); });
+    } else if (key === "cme_arrival_windows" && d.items) {
+      rows.push("cme_index,start_time_utc,pos_speed_kms,geometry_speed_estimate_kms,eta_utc,lower_utc,upper_utc,uncertainty_hours,method");
+      d.items.forEach(function (p) {
+        const geomSpeed = p.geometry_speed_estimate_kms != null ? p.geometry_speed_estimate_kms : (p.v3d_kms != null ? p.v3d_kms : "");
+        rows.push([p.idx, p.start_time, p.speed_kms, geomSpeed, p.eta_utc, p.lower_utc, p.upper_utc, p.uncertainty_hours, p.method].join(","));
+      });
     } else {
       rows.push(JSON.stringify(d, null, 2));
     }
@@ -1425,9 +1431,10 @@
         const hit = state.hitTargets.find(function (t) { return state.hoverY >= t.y0 && state.hoverY <= t.y1; });
         if (hit) {
           const it = hit.it;
+          const geomSpeed = it.geometry_speed_estimate_kms != null ? it.geometry_speed_estimate_kms : it.v3d_kms;
           positionTooltip(hit.xe, hit.cy, W, H,
             '<div class="tt-time">Earth-Directed CME #' + it.idx + "</div>" +
-            '<div class="tt-row">POS Speed: <strong>' + it.speed_kms + " km/s</strong>" + (it.v3d_kms ? " (3D: " + it.v3d_kms + " km/s)" : "") + "</div>" +
+            '<div class="tt-row">POS Speed: <strong>' + it.speed_kms + " km/s</strong>" + (geomSpeed ? " (Geometry-based speed estimate: " + geomSpeed + " km/s)" : "") + "</div>" +
             '<div class="tt-row">Peak ETA: <strong>' + escapeHtml(String(it.eta_utc || "").slice(0, 16)) + " UTC</strong> (±" + it.uncertainty_hours + "h)</div>"
           );
           return;

@@ -305,6 +305,10 @@ class TestReportConsistency(unittest.TestCase):
         self.assertNotIn('id="rebuild-workflow-link"', live_html)
 
     def test_nearest_cme_sorted_alerts_scoring_explanation_and_diagnostics_order(self) -> None:
+        from solar_mission_control.orchestration.assessment_cycle import _build_threats
+        from solar_mission_control.processing.l1_selection import L1FleetValidation
+        from solar_mission_control.visualization.interactive_series import build_interactive_chart_series
+
         now = datetime(2026, 12, 4, 8, 0, tzinfo=timezone.utc)
         cfg = AppConfig()
         meas = build_measurements(
@@ -337,6 +341,7 @@ class TestReportConsistency(unittest.TestCase):
                 "activity_id": "upcoming-56h",
                 "start_time": "2026-12-03T12:00:00+00:00",
                 "speed_kms": 327.0,
+                "v_3d_deprojected_kms": 389.0,
                 "eta_utc": (now + timedelta(hours=56)).isoformat(),
                 "hours_until_arrival": 56.0,
             },
@@ -344,10 +349,28 @@ class TestReportConsistency(unittest.TestCase):
                 "activity_id": "upcoming-4h",
                 "start_time": "2026-12-02T10:00:00+00:00",
                 "speed_kms": 471.0,
+                "geometry_speed_estimate_kms": 760.0,
                 "eta_utc": (now + timedelta(hours=4)).isoformat(),
                 "hours_until_arrival": 4.0,
             },
         ]
+        threats = _build_threats(
+            acquired=type("Acq", (), {"events": events_payload, "swpc_alerts": []})(),
+            measurements=meas,
+            outlook=outlook,
+            l1_val=L1FleetValidation(
+                fleet_status="SINGLE_SOURCE",
+                active_source="SOLAR-1",
+                recommended_source="SOLAR-1",
+                selection_reason="test",
+                divergence_detected=False,
+            ),
+            cme_arrivals=cme_arrivals,
+            now=now,
+        )
+        self.assertTrue(any("Geometry-based speed estimate 760 km/s" in t for t in threats))
+        self.assertFalse(any("| 3D " in t for t in threats))
+
         snap = build_report_snapshot(
             run_id="run-cme-sort",
             config=cfg,
@@ -360,6 +383,23 @@ class TestReportConsistency(unittest.TestCase):
             generated_at=now.isoformat(),
         )
         htm = render_html_dashboard(snap, asset_prefix="./", static_mode=True)
+        txt = render_text_report(snap)
+        series = build_interactive_chart_series(
+            xray=[],
+            protons=[],
+            solar_wind=[],
+            kp=[],
+            kp_forecasts=[],
+            dst=[],
+            timeline=[],
+            f107_rows=[],
+            active_regions=[],
+            events=events_payload,
+            cme_arrivals=cme_arrivals,
+            risk=risk,
+            risk_cfg=cfg.risk,
+            trend_info={},
+        )
         # 1. Nearest upcoming CME selected (4h, not passed 93h ago) and +1 more shown
         self.assertIn("ETA in ~4 h", htm)
         self.assertIn("+1 more", htm)
@@ -375,3 +415,25 @@ class TestReportConsistency(unittest.TestCase):
         self.assertLess(htm.index('id="imagery-section"'), htm.index('id="experimental-diagnostics"'))
         self.assertLess(htm.index('id="experimental-diagnostics"'), htm.index('id="health-section"'))
         self.assertLess(htm.index('id="health-section"'), htm.index('id="full-report-section"'))
+        # 6. Release-cleanup terminology checks across HTML, text, interactive series, and README
+        self.assertIn("Feed availability", htm)
+        self.assertNotIn("Confidence 100%", htm)
+        self.assertIn("Geometry-based speed estimate", htm)
+        self.assertIn("760 km/s", htm)
+        self.assertIn("389 km/s", htm)
+        self.assertNotIn("3D Speed (STEREO)", htm)
+
+        self.assertIn("Feed Availability:", txt)
+        self.assertNotIn("Feed Confidence:", txt)
+        self.assertIn("Geometry-based speed estimate=760 km/s", txt)
+        self.assertIn("Geometry-based speed estimate=389 km/s", txt)
+        self.assertNotIn("| 3D=", txt)
+
+        cme_items = (series.get("cme_arrival_windows") or {}).get("items") or []
+        self.assertTrue(any("geometry_speed_estimate_kms" in item for item in cme_items))
+        self.assertFalse(any("v3d_kms" in item for item in cme_items))
+
+        readme_text = (Path(__file__).resolve().parents[2] / "README.md").read_text(encoding="utf-8")
+        self.assertIn("Proprietary", readme_text)
+        self.assertNotIn("MIT License", readme_text)
+        self.assertNotIn("License-MIT", readme_text)
