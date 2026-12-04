@@ -155,6 +155,7 @@ class SolarMissionControlApp:
             t_sci0 = time.perf_counter()
             ctx, plates = self.acquisition_cycle.run_science_context(
                 active_regions=acquired.active_regions,
+                xray_records=acquired.xray,
             )
             self.metrics.observe_job_duration("acquisition_science", (time.perf_counter() - t_sci0) * 1000.0)
             if self.acquisition_cycle.network_enabled and (time.monotonic() - core_t0) >= 30.0:

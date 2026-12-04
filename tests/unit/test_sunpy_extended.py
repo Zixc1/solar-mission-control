@@ -11,9 +11,15 @@ from tests import conftest  # noqa: F401
 from solar_mission_control.config.models import AppConfig
 from solar_mission_control.publication.snapshot_builder import build_report_snapshot
 from solar_mission_control.processing.quality_assessment import assess_data_quality, build_measurements
+from solar_mission_control.providers.lyra import filter_lyra_rows_with_lytaf
 from solar_mission_control.providers.sunpy import (
+    SUVI_SWPC_QUICKLOOK_URLS,
+    acquire_hmi_reprojection_plates,
+    compute_goes_xrs_temperature_em,
+    find_latest_hmi_magnetogram_fits,
     imagery as imagery_mod,
     parse_noaa_heliographic_location,
+    summarize_goes_temp_em_rows,
     summarize_solo_mag_dataframe,
 )
 from solar_mission_control.providers.sunpy.cutout import pick_target_active_region
@@ -196,3 +202,108 @@ class TestSunpyExtended(unittest.TestCase):
         self.assertIn("3 FL", htm)
         self.assertIn("HARP 9901", htm)
         self.assertIn("8.4 nT", htm)
+
+    def test_goes_xrs_temp_em_summary_and_quiet_threshold(self) -> None:
+        rows = [
+            {"timestamp": "2026-12-04T10:00:00Z", "temperature": 11.2, "emission_measure": 1.4e49},
+            {"timestamp": "2026-12-04T10:01:00Z", "temperature": float("nan"), "emission_measure": 1.0e49},
+            {"timestamp": "2026-12-04T10:02:00Z", "temperature": 9.8, "emission_measure": 8.5e48},
+        ]
+        summary = summarize_goes_temp_em_rows(rows)
+        self.assertTrue(summary["available"])
+        self.assertEqual(summary["sample_count"], 2)
+        self.assertEqual(summary["peak_temperature_mk"], 11.2)
+        self.assertEqual(summary["latest_temperature_mk"], 9.8)
+        self.assertEqual(summary["peak_emission_measure_cm3"], 1.4e49)
+        self.assertEqual(summary["peak_time_utc"], "2026-12-04T10:00:00+00:00")
+
+        quiet_records = [
+            {"timestamp": "2026-12-04T10:00:00Z", "flux_short": 1.0e-8, "flux_long": 2.0e-7},
+            {"timestamp": "2026-12-04T10:01:00Z", "flux_short": 1.1e-8, "flux_long": 2.5e-7},
+        ]
+        plate, meta = compute_goes_xrs_temperature_em(quiet_records)
+        self.assertIsNone(plate)
+        self.assertFalse(meta["available"])
+        self.assertIn("No flare-level GOES XRS flux", str(meta.get("reason") or ""))
+
+    def test_hmi_reprojection_fits_discovery_and_missing_cache(self) -> None:
+        import os
+        import tempfile
+        from pathlib import Path
+
+        with tempfile.TemporaryDirectory() as td:
+            fits_dir = Path(td) / "fits"
+            out_dir = Path(td) / "out"
+            plates, meta = acquire_hmi_reprojection_plates(out_dir, fits_dir)
+            self.assertEqual(plates, [])
+            self.assertFalse(meta["available"])
+
+            fits_dir.mkdir(parents=True, exist_ok=True)
+            (fits_dir / "hmi.sharp_cea_720s.fits").write_bytes(b"sharp")
+            (fits_dir / "aia_cutout_171.fits").write_bytes(b"cutout")
+            old_mag = fits_dir / "hmi.m_45s_nrt.old.magnetogram.fits"
+            new_mag = fits_dir / "hmi.m_45s_nrt.new.magnetogram.fits"
+            old_mag.write_bytes(b"old")
+            new_mag.write_bytes(b"new")
+            os.utime(old_mag, (1000.0, 1000.0))
+            os.utime(new_mag, (2000.0, 2000.0))
+
+            picked = find_latest_hmi_magnetogram_fits(fits_dir)
+            self.assertEqual(picked, new_mag)
+
+    def test_lyra_lytaf_row_filtering(self) -> None:
+        rows = [
+            {"timestamp": "2026-12-04T09:59:00Z", "ch1": 1.0},
+            {"timestamp": "2026-12-04T10:05:00Z", "ch1": 9.9},
+            {"timestamp": "2026-12-04T10:15:00Z", "ch1": 1.2},
+        ]
+        events = [
+            {"begin_time": "2026-12-04T10:00:00Z", "end_time": "2026-12-04T10:10:00Z", "event_type": "SAA"},
+        ]
+        kept, removed = filter_lyra_rows_with_lytaf(rows, events)
+        self.assertEqual(removed, 1)
+        self.assertEqual(len(kept), 2)
+        self.assertEqual([r["ch1"] for r in kept], [1.0, 1.2])
+
+    def test_suvi_catalog_entries_and_html_filters(self) -> None:
+        keys = {e["key"]: e for e in imagery_mod._IMAGERY_CATALOG}
+        self.assertIn("suvi_195", keys)
+        self.assertIn("suvi_304", keys)
+        self.assertEqual(keys["suvi_195"]["quicklook_urls"], [SUVI_SWPC_QUICKLOOK_URLS[195]])
+        self.assertEqual(keys["suvi_304"]["quicklook_urls"], [SUVI_SWPC_QUICKLOOK_URLS[304]])
+
+        now = datetime(2026, 12, 4, 12, 0, tzinfo=timezone.utc)
+        cfg = AppConfig()
+        meas = build_measurements(xray=[], protons=[], solar_wind=[], kp=[], dst=[], risk_cfg=cfg.risk, reference_time=now)
+        qual = assess_data_quality(meas, cfg.risk.required_components)
+        risk, outlook = RiskEngine(cfg.risk).assess(meas)
+        sci_ctx = {
+            "context_only": True,
+            "excluded_from_risk": True,
+            "goes_xrs_tem": {
+                "available": True,
+                "peak_temperature_mk": 12.4,
+                "peak_emission_measure_cm3": 1.5e49,
+            },
+            "hmi_reprojection": {
+                "available": True,
+                "projection_codes": ["CEA", "ARC"],
+                "rotation_model": "rigid",
+            },
+            "lyra": {"available": True, "lytaf": {"available": True, "event_count": 3}},
+        }
+        snap = build_report_snapshot(
+            run_id="run-suvi-tem",
+            config=cfg,
+            measurements=meas,
+            quality=qual,
+            risk=risk,
+            outlook=outlook,
+            science_context=sci_ctx,
+        )
+        htm = render_html_dashboard(snap, asset_prefix="./", static_mode=True)
+        self.assertIn('data-filter="suvi"', htm)
+        self.assertIn('data-filter="goes"', htm)
+        self.assertIn("12.4 MK", htm)
+        self.assertIn("CEA + ARC (rigid)", htm)
+        self.assertIn("3 artifact event(s)", htm)

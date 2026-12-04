@@ -228,3 +228,130 @@ class TestSunpySdoFallback(unittest.TestCase):
             imagery_mod.run_with_hard_timeout(_stuck, 0.1)
         elapsed = time.monotonic() - t0
         self.assertLess(elapsed, 1.0)
+
+    def test_lasco_vso_search_omits_sample_and_jsoc_and_widens_window(self) -> None:
+        from datetime import datetime, timedelta, timezone
+
+        calls: list[tuple] = []
+
+        class _FakeResult(list):
+            def __init__(self, rows, file_num: int) -> None:  # type: ignore[no-untyped-def]
+                super().__init__(rows)
+                self.file_num = file_num
+
+        class _FakeFido:
+            @staticmethod
+            def search(*args):  # type: ignore[no-untyped-def]
+                calls.append(args)
+                if len(calls) < 3:
+                    return _FakeResult([], file_num=0)
+                return _FakeResult([[{"DATE-OBS": "2026-12-04T18:00:00Z"}]], file_num=1)
+
+        fake_u = SimpleNamespace(hour=timedelta(hours=1))
+        fake_a = SimpleNamespace(
+            Time=lambda s, e: ("Time", s, e),
+            Instrument=SimpleNamespace(lasco=("Instrument", "LASCO")),
+            Detector=SimpleNamespace(c2=("Detector", "C2"), c3=("Detector", "C3")),
+            Sample=lambda val: (_ for _ in ()).throw(AssertionError("a.Sample must not be used for LASCO")),
+            Physobs=SimpleNamespace(intensity=("Physobs", "intensity")),
+            jsoc=SimpleNamespace(Series=lambda s: ("Series", s)),
+        )
+        end = datetime(2026, 12, 4, 18, 30, tzinfo=timezone.utc)
+        selected, src = imagery_mod._search_lasco_vso_latest(
+            _FakeFido,
+            fake_a,
+            fake_u,
+            detector="C2",
+            end=end,
+        )
+        self.assertIsNotNone(selected)
+        self.assertEqual(src, "SunPy Fido / VSO 96h")
+        self.assertEqual(len(calls), 3)
+        expected_hours = [2, 24, 96]
+        for idx, call in enumerate(calls):
+            self.assertEqual(call[0], ("Time", end - timedelta(hours=expected_hours[idx]), end))
+            self.assertEqual(call[1], ("Instrument", "LASCO"))
+            self.assertEqual(call[2], ("Detector", "C2"))
+            self.assertEqual(len(call), 3)
+
+    def test_lasco_falls_back_to_helioviewer_jp2_with_honest_provenance(self) -> None:
+        env = {
+            "sunpy_available": True,
+            "sunpy_version": "7.1.2",
+            "astropy_version": "6.1.0",
+            "fido_available": True,
+            "error": None,
+        }
+
+        def fake_fido_plate(entry, dest_png, fits_cache_dir, jsoc_email=""):
+            if entry["key"] == "lasco_c2":
+                _write_dummy_jpg(Path(dest_png))
+                Path(dest_png).write_bytes(Path(dest_png).read_bytes() + b"\x00" * 2048)
+                return "2026-12-04T18:12:00+00:00", "SunPy Map / Helioviewer JP2 (Quicklook)", None
+            return None, None, "No matching VSO/JSOC FITS records in search window"
+
+        def fake_dl(key, url, dest_path, timeout_seconds=20, network_enabled=True):
+            _write_dummy_jpg(Path(dest_path))
+            return _TinyJpegDownload(
+                ok=True,
+                path=Path(dest_path),
+                observation_time_utc="2026-12-04T18:15:00+00:00",
+                error=None,
+            )
+
+        with tempfile.TemporaryDirectory() as td:
+            with patch.object(imagery_mod, "_check_sunpy_env", return_value=env), \
+                 patch.object(imagery_mod, "_try_sunpy_fido_plate", side_effect=fake_fido_plate), \
+                 patch.object(imagery_mod, "download_image", side_effect=fake_dl):
+                acquired, status = imagery_mod.acquire_solar_imagery(
+                    Path(td) / "out",
+                    Path(td) / "fits",
+                    network_enabled=True,
+                    enable_sunpy=True,
+                    enable_stereo=False,
+                )
+
+        c2 = next(it for it in acquired if it["key"] == "lasco_c2")
+        self.assertEqual(c2["method"], "sunpy_helioviewer_jp2")
+        self.assertEqual(c2["source"], "SunPy Map / Helioviewer JP2 (Quicklook)")
+        self.assertEqual(status["helioviewer_jp2_count"], 1)
+        self.assertEqual(status["fits_rendered_count"], 0)
+
+    def test_download_helioviewer_jp2_validates_signature_and_parses_xml_header(self) -> None:
+        import requests
+
+        bad_resp = SimpleNamespace(status_code=200, content=b'{"error":"no image"}' * 300)
+        good_payload = b"\x00\x00\x00\x0cjP  \r\n\x87\n" + b"\x00" * 4096
+
+        with tempfile.TemporaryDirectory() as td:
+            dest = Path(td) / "fits" / "lasco_c2_helioviewer.jp2"
+            with patch.object(requests, "get", return_value=bad_resp):
+                path, err = imagery_mod._download_helioviewer_jp2(4, dest)
+                self.assertIsNone(path)
+                self.assertIn("not a valid JP2", str(err))
+
+            good_resp = SimpleNamespace(status_code=200, content=good_payload)
+            with patch.object(requests, "get", return_value=good_resp):
+                path, err = imagery_mod._download_helioviewer_jp2(4, dest)
+                self.assertIsNone(err)
+                self.assertEqual(path, dest)
+                self.assertTrue(dest.is_file())
+
+        raw_xml_jp2 = (
+            b"\x00\x00\x00\x0cjP  "
+            b"<meta><fits>"
+            b"<TELESCOP>SOHO</TELESCOP>"
+            b"<INSTRUME>LASCO</INSTRUME>"
+            b"<DETECTOR>C2</DETECTOR>"
+            b"<CRPIX1>512.5</CRPIX1>"
+            b"<NAXIS1>1024</NAXIS1>"
+            b"<HISTORY>ignored</HISTORY>"
+            b"</fits></meta>"
+        )
+        hdr = imagery_mod._parse_jp2_fits_xml_header(raw_xml_jp2)
+        self.assertEqual(hdr["TELESCOP"], "SOHO")
+        self.assertEqual(hdr["INSTRUME"], "LASCO")
+        self.assertEqual(hdr["DETECTOR"], "C2")
+        self.assertEqual(hdr["CRPIX1"], 512.5)
+        self.assertEqual(hdr["NAXIS1"], 1024)
+        self.assertNotIn("HISTORY", hdr)

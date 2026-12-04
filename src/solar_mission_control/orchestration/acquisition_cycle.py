@@ -16,14 +16,16 @@ from solar_mission_control.domain.solar_events import CME, GeomagneticStorm, Hig
 from solar_mission_control.domain.telemetry import DstObservation, KpObservation, ProtonData, SolarWindData, XRayData
 from solar_mission_control.observability.metrics import MetricsRegistry
 from solar_mission_control.providers.donki import DonkiProvider
-from solar_mission_control.providers.lyra import fetch_lyra_level4_png
+from solar_mission_control.providers.lyra import fetch_lyra_level4_png, fetch_lyra_lytaf_summary
 from solar_mission_control.providers.noaa import NoaaSwpcProvider, classify_swpc_alerts
 from solar_mission_control.providers.product_result import ProductResult
 from solar_mission_control.providers.psp import PSPProvider
 from solar_mission_control.providers.sunpy import (
     acquire_aia_ar_cutout_plate,
+    acquire_hmi_reprojection_plates,
     acquire_sharp_patch_plate,
     acquire_solar_imagery,
+    compute_goes_xrs_temperature_em,
     fetch_solo_cdaweb_mag,
     load_local_sunpy_context,
     query_hek_summary,
@@ -158,6 +160,7 @@ class AcquisitionCycle:
         *,
         include_imagery: bool = True,
         active_regions: Sequence[Dict[str, Any]] = (),
+        xray_records: Sequence[Any] = (),
     ) -> tuple[Dict[str, Any], List[Dict[str, Any]]]:
         """Run slower optional science context (PSP + SunPy Fido/HEK + LYRA + observatory imagery) off risk path."""
         ctx: Dict[str, Any] = {"context_only": True, "excluded_from_risk": True, "unavailable_plates": []}
@@ -203,6 +206,44 @@ class AcquisitionCycle:
                         "title": "PROBA2/LYRA Level 4 Calibrated Irradiance",
                         "reason": "LYRA daily PNG unavailable",
                     })
+                try:
+                    now_lytaf = utcnow()
+                    ctx["lyra"]["lytaf"] = run_with_hard_timeout(
+                        fetch_lyra_lytaf_summary,
+                        15,
+                        now_lytaf - timedelta(hours=24),
+                        now_lytaf,
+                    )
+                except Exception as exc:
+                    ctx["lyra"]["lytaf"] = {"available": False, "error": type(exc).__name__, "event_count": 0}
+
+        if self.config.acquisition.enable_sunpy_context:
+            try:
+                tem_plate, tem_meta = compute_goes_xrs_temperature_em(
+                    xray_records,
+                    output_dir=img_out_dir if (include_imagery and self.config.publication.include_images) else None,
+                )
+                ctx["goes_xrs_tem"] = tem_meta
+                if tem_plate is not None:
+                    plates.append(tem_plate)
+            except Exception as exc:
+                ctx["goes_xrs_tem"] = {"available": False, "error": type(exc).__name__}
+
+            if include_imagery and self.config.publication.include_images:
+                try:
+                    hmi_hint = (ctx.get("sunpy") or {}).get("hmi_magnetogram_fits_path")
+                    reproj_plates, reproj_meta = run_with_hard_timeout(
+                        acquire_hmi_reprojection_plates,
+                        45,
+                        img_out_dir,
+                        self.science_cache_dir / "fits",
+                        hmi_fits_path=hmi_hint,
+                        active_regions=active_regions,
+                    )
+                    ctx["hmi_reprojection"] = reproj_meta
+                    plates.extend(reproj_plates)
+                except Exception as exc:
+                    ctx["hmi_reprojection"] = {"available": False, "error": type(exc).__name__}
 
         if self.config.acquisition.enable_sunpy_context and self.network_enabled:
             now_dt = utcnow()

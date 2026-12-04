@@ -894,14 +894,17 @@ def _render_imagery_section(
         raw_ver = sunpy_info.get("sunpy_version")
         sunpy_ver = f"v{_esc(raw_ver)}" if raw_ver else "Not installed"
         fits_n = int(sunpy_info.get("fits_rendered_count") or 0)
+        jp2_n = int(sunpy_info.get("helioviewer_jp2_count") or 0)
         sdo_fb_n = int(sunpy_info.get("sdo_fallback_count") or 0)
         ql_n = int(sunpy_info.get("quicklook_count") or 0)
         jsoc_state = "configured" if sunpy_info.get("jsoc_email_configured") else "unset"
+        jp2_html = f' | <strong>Helioviewer JP2 Maps:</strong> {jp2_n}' if jp2_n > 0 else ""
         sdo_fb_html = f' | <strong>SDO Direct Fallback:</strong> {sdo_fb_n}' if sdo_fb_n > 0 else ""
         err_html = f' | <strong>Status:</strong> {_esc(sunpy_info["error"])}' if sunpy_info.get("error") else ""
         banner = (
             f'<div class="sunpy-summary"><strong>SunPy Engine:</strong> {sunpy_ver} '
             f'| <strong>VSO/JSOC FITS Rendered:</strong> {fits_n}'
+            f'{jp2_html}'
             f'{sdo_fb_html} '
             f'| <strong>Official Observatory Quicklooks:</strong> {ql_n} '
             f'| <strong>JSOC Email:</strong> {jsoc_state}{err_html}</div>'
@@ -918,6 +921,8 @@ def _render_imagery_section(
         '<button type="button" class="filter-btn" data-filter="solo">Solar Orbiter</button>'
         '<button type="button" class="filter-btn" data-filter="aurora">Aurora</button>'
         '<button type="button" class="filter-btn" data-filter="synoptic">Synoptic</button>'
+        '<button type="button" class="filter-btn" data-filter="suvi">GOES SUVI</button>'
+        '<button type="button" class="filter-btn" data-filter="goes">GOES T/EM</button>'
         '<button type="button" class="filter-btn" data-filter="lyra">LYRA</button>'
         '<button type="button" class="filter-btn" data-filter="psp">PSP</button>'
         '</div>'
@@ -1070,6 +1075,9 @@ def render_html_dashboard(
     hek_ch_count = hek_counts.get("CH", 0)
     sharp_ctx = sci_ctx.get("hmi_sharp") or {}
     solo_mag_ctx = sci_ctx.get("solo_cdaweb_mag") or {}
+    goes_tem_ctx = sci_ctx.get("goes_xrs_tem") or {}
+    reproj_ctx = sci_ctx.get("hmi_reprojection") or {}
+    lytaf_ctx = (sci_ctx.get("lyra") or {}).get("lytaf") or {}
     sharp_line = (
         f"HARP {sharp_ctx.get('harpnum')} (NOAA {sharp_ctx.get('noaa_ars') or 'N/A'})"
         if sharp_ctx.get("available")
@@ -1079,6 +1087,22 @@ def render_html_dashboard(
         f"|B| med {format_number(solo_mag_ctx.get('median_bt_nt'), '.1f')} nT (max {format_number(solo_mag_ctx.get('max_bt_nt'), '.1f')} nT)"
         if solo_mag_ctx.get("available")
         else "Unavailable / offline"
+    )
+    if goes_tem_ctx.get("available"):
+        peak_em = goes_tem_ctx.get("peak_emission_measure_cm3")
+        em_txt = f"{float(peak_em):.2e}" if isinstance(peak_em, (int, float)) else "N/A"
+        goes_tem_line = f"Peak T {format_number(goes_tem_ctx.get('peak_temperature_mk'), '.1f')} MK / EM {em_txt} cm^-3"
+    else:
+        goes_tem_line = "Quiet / below C1.0 threshold"
+    reproj_line = (
+        f"{' + '.join(reproj_ctx.get('projection_codes') or ['CEA/ARC'])} ({reproj_ctx.get('rotation_model', 'rigid')})"
+        if reproj_ctx.get("available")
+        else "Pending HMI FITS"
+    )
+    lytaf_line = (
+        f"{int(lytaf_ctx.get('event_count') or 0)} artifact event(s)"
+        if lytaf_ctx.get("available")
+        else "Unavailable"
     )
 
     diag_html = (
@@ -1102,6 +1126,9 @@ def render_html_dashboard(
         f'<div class="card"><h3>SunPy Deep-Space &amp; AR Context</h3>'
         f'<p>HEK: <strong>{int(hek_fl_count or 0)} FL</strong> / {int(hek_ar_count or 0)} AR / {int(hek_ch_count or 0)} CH</p>'
         f'<p class="muted">HMI SHARP: {_esc(sharp_line)}</p>'
+        f'<p class="muted">HMI Reproj: {_esc(reproj_line)}</p>'
+        f'<p class="muted">GOES-XRS T/EM: {_esc(goes_tem_line)}</p>'
+        f'<p class="muted">LYRA LYTAF: {_esc(lytaf_line)}</p>'
         f'<p class="muted">SolO MAG (CDAWeb): {_esc(solo_line)}</p></div>'
         f'<div class="card"><h3>System Impact Matrix</h3><ul class="provenance">{impact_rows}</ul></div>'
     )

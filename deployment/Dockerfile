@@ -26,10 +26,13 @@ COPY scenarios ./scenarios
 COPY schemas ./schemas
 COPY tools ./tools
 
-RUN mkdir -p /var/lib/smc-runtime/private /var/lib/smc-runtime/published /tmp/matplotlib /tmp/cache /tmp/astropy-config /tmp/astropy-cache /tmp/sunpy-config /tmp/sunpy-data && \
+RUN apt-get update && \
+    apt-get install -y --no-install-recommends libopenjp2-7 && \
+    rm -rf /var/lib/apt/lists/* && \
+    mkdir -p /var/lib/smc-runtime/private /var/lib/smc-runtime/published /tmp/matplotlib /tmp/cache /tmp/astropy-config /tmp/astropy-cache /tmp/sunpy-config /tmp/sunpy-data && \
     pip install --no-cache-dir --upgrade pip && \
     pip install --no-cache-dir -e ".[plotting,async,service,imagery]" && \
-    python -c "import astropy, sunpy, sunpy.map, reproject; from sunpy.net import Fido, attrs, hek; print('SunPy ready:', sunpy.__version__)" && \
+    python -c "import astropy, sunpy, sunpy.map, reproject, glymur, sunkit_instruments; from sunpy.net import Fido, attrs, hek; print('SunPy ready:', sunpy.__version__, 'sunkit-instruments:', sunkit_instruments.__version__)" && \
     useradd --create-home --uid 10001 smc && \
     chown -R smc:smc /app /var/lib/smc-runtime /tmp/matplotlib /tmp/cache /tmp/astropy-config /tmp/astropy-cache /tmp/sunpy-config /tmp/sunpy-data && \
     chmod -R 777 /var/lib/smc-runtime /tmp/matplotlib /tmp/cache /tmp/astropy-config /tmp/astropy-cache /tmp/sunpy-config /tmp/sunpy-data
