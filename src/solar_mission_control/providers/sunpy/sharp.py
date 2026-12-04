@@ -211,7 +211,7 @@ def acquire_sharp_patch_plate(
     try:
         t_lat = Time(chosen["t_rec_dt"])
         narrow = Fido.search(
-            a.Time(t_lat - 60 * u.second, t_lat + 60 * u.second),
+            a.Time(t_lat - 30 * u.second, t_lat + 30 * u.second),
             a.jsoc.Series(chosen_series),
             a.jsoc.PrimeKey("HARPNUM", int(chosen["harpnum"])),
             a.jsoc.Notify(email),

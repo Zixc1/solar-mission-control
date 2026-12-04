@@ -167,7 +167,7 @@ class TestSunpySdoFallback(unittest.TestCase):
         narrow_res = _FakeResult([_FakeBlock([{"T_REC": "2026.11.29_13:45:00_TAI"}])], file_num=1)
 
         latest_dt = imagery_mod._latest_fido_timestamp(discovery_res)
-        self.assertEqual(latest_dt, datetime(2026, 11, 29, 13, 45, 0, tzinfo=timezone.utc))
+        self.assertEqual(latest_dt, datetime(2026, 11, 29, 13, 44, 23, tzinfo=timezone.utc))
 
         calls: list[tuple] = []
 
@@ -210,8 +210,8 @@ class TestSunpySdoFallback(unittest.TestCase):
             calls[1][0],
             (
                 "Time",
-                datetime(2026, 11, 29, 13, 44, 40, tzinfo=timezone.utc),
-                datetime(2026, 11, 29, 13, 45, 20, tzinfo=timezone.utc),
+                datetime(2026, 11, 29, 13, 44, 13, tzinfo=timezone.utc),
+                datetime(2026, 11, 29, 13, 44, 33, tzinfo=timezone.utc),
             ),
         )
         self.assertEqual(calls[1][2], ("Segment", "magnetogram"))

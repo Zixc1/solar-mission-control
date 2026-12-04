@@ -165,7 +165,7 @@ def acquire_aia_ar_cutout_plate(
         )
         cutout = a.jsoc.Cutout(bottom_left, top_right=top_right, tracking=True)
         narrow = Fido.search(
-            a.Time(t_lat - 20 * u.second, t_lat + 20 * u.second),
+            a.Time(t_lat - 10 * u.second, t_lat + 10 * u.second),
             a.Wavelength(wavelength * u.angstrom),
             a.jsoc.Series.aia_lev1_euv_12s,
             a.jsoc.Notify(email),

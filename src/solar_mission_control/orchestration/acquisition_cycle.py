@@ -166,6 +166,8 @@ class AcquisitionCycle:
         if self.psp is not None and self.config.acquisition.enable_psp:
             psp_res = self.psp.fetch_products()
             ctx["psp"] = {k: v.metadata_dict() for k, v in psp_res.items()}
+        jsoc_enabled = os.environ.get("SMC_ENABLE_JSOC", "1").strip().lower() not in ("0", "false", "no", "off")
+        jsoc_email = os.environ.get("JSOC_EMAIL", "").strip() if jsoc_enabled else ""
         if include_imagery and self.config.publication.include_images and self.network_enabled:
             plates, sunpy_status = acquire_solar_imagery(
                 output_dir=img_out_dir,
@@ -173,7 +175,7 @@ class AcquisitionCycle:
                 network_enabled=self.network_enabled,
                 enable_sunpy=self.config.acquisition.enable_sunpy_context,
                 enable_stereo=self.config.acquisition.enable_stereo,
-                jsoc_email=os.environ.get("JSOC_EMAIL", ""),
+                jsoc_email=jsoc_email,
                 timeout_seconds=self.config.general.network_timeout_seconds,
             )
             ctx["sunpy"] = sunpy_status
@@ -206,7 +208,7 @@ class AcquisitionCycle:
             now_dt = utcnow()
             start_iso = (now_dt - timedelta(days=max(1, int(self.config.acquisition.donki_lookback_days)))).strftime("%Y-%m-%dT%H:%M:%S")
             end_iso = now_dt.strftime("%Y-%m-%dT%H:%M:%S")
-            jsoc_email = os.environ.get("JSOC_EMAIL", "").strip()
+            jsoc_email = os.environ.get("JSOC_EMAIL", "").strip() if jsoc_enabled else ""
             try:
                 hek_summary = run_with_hard_timeout(query_hek_summary, 12, start_iso, end_iso)
                 ctx["hek_summary"] = hek_summary
@@ -226,35 +228,57 @@ class AcquisitionCycle:
                 ctx["solo_cdaweb_mag"] = {"available": False, "error": type(exc).__name__}
 
             if include_imagery and self.config.publication.include_images and jsoc_email:
-                try:
-                    sharp_plate, sharp_meta = run_with_hard_timeout(
-                        acquire_sharp_patch_plate,
-                        95,
-                        img_out_dir,
-                        self.science_cache_dir / "fits",
-                        jsoc_email=jsoc_email,
-                        active_regions=active_regions,
-                    )
+                import threading
+
+                sharp_out: list[Any] = []
+                cutout_out: list[Any] = []
+
+                def _run_sharp() -> None:
+                    try:
+                        sharp_out.append((True, acquire_sharp_patch_plate(
+                            img_out_dir,
+                            self.science_cache_dir / "fits",
+                            jsoc_email=jsoc_email,
+                            active_regions=active_regions,
+                        )))
+                    except Exception as exc:
+                        sharp_out.append((False, exc))
+
+                def _run_cutout() -> None:
+                    try:
+                        cutout_out.append((True, acquire_aia_ar_cutout_plate(
+                            img_out_dir,
+                            self.science_cache_dir / "fits",
+                            jsoc_email=jsoc_email,
+                            active_regions=active_regions,
+                        )))
+                    except Exception as exc:
+                        cutout_out.append((False, exc))
+
+                t_sharp = threading.Thread(target=_run_sharp, daemon=True)
+                t_cut = threading.Thread(target=_run_cutout, daemon=True)
+                t_sharp.start()
+                t_cut.start()
+                t_sharp.join(timeout=120.0)
+                t_cut.join(timeout=15.0 if t_sharp.is_alive() else 120.0)
+
+                if sharp_out and sharp_out[0][0]:
+                    sharp_plate, sharp_meta = sharp_out[0][1]
                     ctx["hmi_sharp"] = sharp_meta
                     if sharp_plate is not None:
                         plates.append(sharp_plate)
-                except Exception as exc:
-                    ctx["hmi_sharp"] = {"available": False, "error": type(exc).__name__}
+                else:
+                    err_s = "TimeoutError" if t_sharp.is_alive() else (type(sharp_out[0][1]).__name__ if sharp_out else "Error")
+                    ctx["hmi_sharp"] = {"available": False, "error": err_s}
 
-                try:
-                    cutout_plate, cutout_meta = run_with_hard_timeout(
-                        acquire_aia_ar_cutout_plate,
-                        95,
-                        img_out_dir,
-                        self.science_cache_dir / "fits",
-                        jsoc_email=jsoc_email,
-                        active_regions=active_regions,
-                    )
+                if cutout_out and cutout_out[0][0]:
+                    cutout_plate, cutout_meta = cutout_out[0][1]
                     ctx["aia_cutout"] = cutout_meta
                     if cutout_plate is not None:
                         plates.append(cutout_plate)
-                except Exception as exc:
-                    ctx["aia_cutout"] = {"available": False, "error": type(exc).__name__}
+                else:
+                    err_c = "TimeoutError" if t_cut.is_alive() else (type(cutout_out[0][1]).__name__ if cutout_out else "Error")
+                    ctx["aia_cutout"] = {"available": False, "error": err_c}
 
         if local_sunpy_products and self.config.acquisition.enable_sunpy_context:
             items = load_local_sunpy_context(local_sunpy_products)

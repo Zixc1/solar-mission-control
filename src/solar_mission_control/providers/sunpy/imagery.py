@@ -6,7 +6,7 @@ import concurrent.futures
 import logging
 import shutil
 import threading
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
@@ -349,6 +349,7 @@ def _parse_fido_time(val: Any) -> Optional[datetime]:
     text = str(val).strip()
     if text:
         # Normalize JSOC T_REC strings like "2026.11.29_13:45:00_TAI"
+        is_tai = text.endswith("_TAI")
         norm = text
         for suffix in ("_TAI", "_UTC"):
             if norm.endswith(suffix):
@@ -356,6 +357,15 @@ def _parse_fido_time(val: Any) -> Optional[datetime]:
                 break
         if len(norm) >= 19 and norm[4] == "." and norm[7] == "." and norm[10] == "_":
             norm = norm[:4] + "-" + norm[5:7] + "-" + norm[8:10] + "T" + norm[11:]
+        if is_tai:
+            try:
+                from astropy.time import Time
+
+                return Time(norm, scale="tai").utc.to_datetime(timezone=timezone.utc)
+            except Exception:
+                parsed = parse_utc_timestamp(norm)
+                if parsed is not None:
+                    return parsed - timedelta(seconds=37)
         parsed = parse_utc_timestamp(norm)
         if parsed is not None:
             return parsed
@@ -543,7 +553,7 @@ def _search_jsoc_single_latest(
         return None
     t_lat = Time(latest_dt)
     narrow = Fido.search(
-        a.Time(t_lat - 20 * u.second, t_lat + 20 * u.second),
+        a.Time(t_lat - 10 * u.second, t_lat + 10 * u.second),
         a.jsoc.Series(series),
         a.jsoc.Segment(segment),
         a.jsoc.Notify(jsoc_email),
@@ -682,7 +692,21 @@ def _try_sunpy_fido_plate(
     elif kind in ("hmi_mag", "hmi_cont"):
         physobs = a.Physobs.los_magnetic_field if kind == "hmi_mag" else a.Physobs.intensity
         segment = "magnetogram" if kind == "hmi_mag" else "continuum"
-        if jsoc_email:
+        # Try direct-HTTP VSO first (no DRMS queue wait or JSOC export email)
+        for desc, attrs in (
+            ("VSO 24h sampled", (a.Time(end - 24 * u.hour, end), a.Instrument.hmi, physobs, a.Sample(45 * u.minute))),
+            ("VSO 72h sampled", (a.Time(end - 72 * u.hour, end), a.Instrument.hmi, physobs, a.Sample(120 * u.minute))),
+        ):
+            try:
+                res = Fido.search(*attrs)
+                if _fido_file_count(res):
+                    selected = _latest_fido_slice(res)
+                    if selected is not None:
+                        source_label = f"SunPy Fido / {desc}"
+                        break
+            except Exception:
+                continue
+        if selected is None and jsoc_email:
             nrt_series = "hmi.M_45s_nrt" if kind == "hmi_mag" else "hmi.Ic_45s_nrt"
             try:
                 selected = _search_jsoc_single_latest(
@@ -703,20 +727,6 @@ def _try_sunpy_fido_plate(
                     source_label = f"SunPy Fido / JSOC ({nrt_series}{cr_str})"
             except Exception:
                 selected = None
-        if selected is None:
-            for desc, attrs in (
-                ("VSO 24h sampled", (a.Time(end - 24 * u.hour, end), a.Instrument.hmi, physobs, a.Sample(45 * u.minute))),
-                ("VSO 72h sampled", (a.Time(end - 72 * u.hour, end), a.Instrument.hmi, physobs, a.Sample(120 * u.minute))),
-            ):
-                try:
-                    res = Fido.search(*attrs)
-                    if _fido_file_count(res):
-                        selected = _latest_fido_slice(res)
-                        if selected is not None:
-                            source_label = f"SunPy Fido / {desc}"
-                            break
-                except Exception:
-                    continue
         if selected is None and jsoc_email:
             series = "hmi.M_45s" if kind == "hmi_mag" else "hmi.Ic_45s"
             try:
@@ -892,7 +902,7 @@ def acquire_solar_imagery(
                 err_msg = f"VSO AIA circuit-breaker active after prior failure ({last_aia_err})"
             else:
                 eff_timeout = (
-                    max(int(fido_timeout_seconds), 95)
+                    max(int(fido_timeout_seconds), 120)
                     if (entry["sunpy_kind"] in ("hmi_mag", "hmi_cont") and jsoc_email.strip())
                     else min(int(fido_timeout_seconds), 35)
                 )
