@@ -8,7 +8,7 @@ from datetime import timezone
 from pathlib import Path
 from typing import Any, Dict, Optional, Sequence, Tuple
 
-from solar_mission_control.providers.sunpy.imagery import _fido_file_count, _latest_fido_timestamp
+from solar_mission_control.providers.sunpy.imagery import _build_fast_parfive_downloader, _fido_file_count, _latest_fido_timestamp
 
 _NOAA_LOC_RE = re.compile(r"^\s*([NS])\s*(\d{1,2})\s*([EW])\s*(\d{1,2})\s*$", re.IGNORECASE)
 
@@ -165,7 +165,7 @@ def acquire_aia_ar_cutout_plate(
         )
         cutout = a.jsoc.Cutout(bottom_left, top_right=top_right, tracking=True)
         narrow = Fido.search(
-            a.Time(t_lat - 30 * u.second, t_lat + 30 * u.second),
+            a.Time(t_lat - 20 * u.second, t_lat + 20 * u.second),
             a.Wavelength(wavelength * u.angstrom),
             a.jsoc.Series.aia_lev1_euv_12s,
             a.jsoc.Notify(email),
@@ -177,9 +177,13 @@ def acquire_aia_ar_cutout_plate(
 
         fits_dir = Path(fits_cache_dir) / "cutout"
         fits_dir.mkdir(parents=True, exist_ok=True)
+        dl = _build_fast_parfive_downloader(total_s=45.0, connect_s=10.0)
+        fetch_kw: Dict[str, Any] = {"path": str(fits_dir / "{file}"), "progress": False}
+        if dl is not None:
+            fetch_kw["downloader"] = dl
         with warnings.catch_warnings():
             warnings.filterwarnings("ignore", message=".*not the main thread.*", module="parfive.*")
-            fetched = Fido.fetch(narrow, path=str(fits_dir / "{file}"), progress=False)
+            fetched = Fido.fetch(narrow, **fetch_kw)
         if not fetched:
             return None, {"available": False, "reason": "AIA cutout Fido.fetch returned no file"}
 

@@ -210,8 +210,21 @@ class TestSunpySdoFallback(unittest.TestCase):
             calls[1][0],
             (
                 "Time",
-                datetime(2026, 11, 29, 13, 44, 30, tzinfo=timezone.utc),
-                datetime(2026, 11, 29, 13, 45, 30, tzinfo=timezone.utc),
+                datetime(2026, 11, 29, 13, 44, 40, tzinfo=timezone.utc),
+                datetime(2026, 11, 29, 13, 45, 20, tzinfo=timezone.utc),
             ),
         )
         self.assertEqual(calls[1][2], ("Segment", "magnetogram"))
+
+    def test_run_with_hard_timeout_returns_promptly_without_waiting_for_stuck_thread(self) -> None:
+        import concurrent.futures
+        import time
+
+        def _stuck() -> None:
+            time.sleep(5.0)
+
+        t0 = time.monotonic()
+        with self.assertRaises(concurrent.futures.TimeoutError):
+            imagery_mod.run_with_hard_timeout(_stuck, 0.1)
+        elapsed = time.monotonic() - t0
+        self.assertLess(elapsed, 1.0)

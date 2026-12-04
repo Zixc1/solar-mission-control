@@ -5,15 +5,58 @@ from __future__ import annotations
 import concurrent.futures
 import logging
 import shutil
+import threading
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from solar_mission_control.processing.timestamps import parse_utc_timestamp
 from solar_mission_control.providers.stereo.geometry import estimate_stereo_a_separation_deg
 from solar_mission_control.transport.image_download import download_image
 
 logger = logging.getLogger(__name__)
+
+
+def run_with_hard_timeout(
+    fn: Callable[..., Any],
+    timeout_seconds: float,
+    *args: Any,
+    **kwargs: Any,
+) -> Any:
+    """Execute ``fn`` in a daemon thread so a stalled socket never blocks shutdown on timeout."""
+    outcome: List[Tuple[bool, Any]] = []
+
+    def _runner() -> None:
+        try:
+            outcome.append((True, fn(*args, **kwargs)))
+        except BaseException as exc:  # noqa: BLE001
+            outcome.append((False, exc))
+
+    t = threading.Thread(target=_runner, daemon=True)
+    t.start()
+    t.join(timeout=max(0.05, float(timeout_seconds)))
+    if t.is_alive():
+        raise concurrent.futures.TimeoutError(f"Timed out after {timeout_seconds}s")
+    if not outcome:
+        raise RuntimeError("Worker thread exited without result")
+    ok, payload = outcome[0]
+    if ok:
+        return payload
+    raise payload
+
+
+def _build_fast_parfive_downloader(total_s: float = 35.0, connect_s: float = 10.0) -> Any:
+    """Create a parfive Downloader with short TCP connect/read timeouts for dead mirrors."""
+    try:
+        import aiohttp  # type: ignore[import-not-found]
+        import parfive  # type: ignore[import-not-found]
+        from parfive.config import SessionConfig  # type: ignore[import-not-found]
+
+        timeouts = aiohttp.ClientTimeout(total=total_s, sock_connect=connect_s, sock_read=20.0)
+        cfg = SessionConfig(timeouts=timeouts)
+        return parfive.Downloader(max_conn=1, progress=False, config=cfg)
+    except Exception:
+        return None
 
 _IMAGERY_CATALOG: Tuple[Dict[str, Any], ...] = (
     {
@@ -500,7 +543,7 @@ def _search_jsoc_single_latest(
         return None
     t_lat = Time(latest_dt)
     narrow = Fido.search(
-        a.Time(t_lat - 30 * u.second, t_lat + 30 * u.second),
+        a.Time(t_lat - 20 * u.second, t_lat + 20 * u.second),
         a.jsoc.Series(series),
         a.jsoc.Segment(segment),
         a.jsoc.Notify(jsoc_email),
@@ -760,9 +803,13 @@ def _try_sunpy_fido_plate(
         return None, None, "No matching VSO/JSOC FITS records in search window"
 
     fits_cache_dir.mkdir(parents=True, exist_ok=True)
+    dl = _build_fast_parfive_downloader()
+    fetch_kw: Dict[str, Any] = {"path": str(fits_cache_dir / "{file}"), "progress": False}
+    if dl is not None:
+        fetch_kw["downloader"] = dl
     with warnings.catch_warnings():
         warnings.filterwarnings("ignore", message=".*not the main thread.*", module="parfive.*")
-        fetched = Fido.fetch(selected, path=str(fits_cache_dir / "{file}"), progress=False)
+        fetched = Fido.fetch(selected, **fetch_kw)
     if not fetched:
         return None, None, "Fido.fetch returned no local FITS file"
     fits_path = Path(str(fetched[0]))
@@ -814,6 +861,8 @@ def acquire_solar_imagery(
     acquired: List[Dict[str, Any]] = []
     use_fido = bool(enable_sunpy and env_info["sunpy_available"] and env_info["fido_available"])
     stereo_sep = estimate_stereo_a_separation_deg()
+    aia_vso_broken = False
+    last_aia_err = ""
 
     for entry in _IMAGERY_CATALOG:
         key = entry["key"]
@@ -839,43 +888,55 @@ def acquire_solar_imagery(
         # 1. Try authentic SunPy Fido VSO/JSOC FITS rendering when applicable
         if use_fido and entry["sunpy_kind"] != "quicklook":
             png_target = out_dir / f"{key}.png"
-            try:
-                with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
-                    fut = pool.submit(
+            if entry["sunpy_kind"] == "aia" and aia_vso_broken:
+                err_msg = f"VSO AIA circuit-breaker active after prior failure ({last_aia_err})"
+            else:
+                eff_timeout = (
+                    max(int(fido_timeout_seconds), 95)
+                    if (entry["sunpy_kind"] in ("hmi_mag", "hmi_cont") and jsoc_email.strip())
+                    else min(int(fido_timeout_seconds), 35)
+                )
+                try:
+                    obs_time, fido_src, fido_err = run_with_hard_timeout(
                         _try_sunpy_fido_plate,
+                        eff_timeout,
                         {**entry, "title": title},
                         png_target,
                         fits_dir,
                         jsoc_email=jsoc_email.strip(),
                     )
-                    obs_time, fido_src, fido_err = fut.result(timeout=fido_timeout_seconds)
-                if png_target.is_file() and fido_src:
-                    if png_target.stat().st_size < 2048:
-                        png_target.unlink(missing_ok=True)
-                        err_msg = "SunPy FITS render produced undersized/corrupt image"
-                    else:
-                        pre = _image_metrics(png_target)
-                        pre_fill = pre.get("science_fill_percent")
-                        if pre_fill is not None and float(pre_fill) < 0.5:
+                    if png_target.is_file() and fido_src:
+                        if png_target.stat().st_size < 2048:
                             png_target.unlink(missing_ok=True)
-                            err_msg = "SunPy FITS render produced blank image"
+                            err_msg = "SunPy FITS render produced undersized/corrupt image"
                         else:
-                            plate_ok = True
-                            source_label = fido_src
-                            method = "sunpy_fido_fits"
-                            dest_file = png_target
-                            _crop_science_content(png_target)
-                            post = _image_metrics(png_target)
-                            src_dims = f"{pre['width']} x {pre['height']}" if pre.get("width") else None
-                            fin_dims = f"{post['width']} x {post['height']}" if post.get("width") else src_dims
-                            fill_pct = post.get("science_fill_percent", pre_fill)
-                            status["fits_rendered_count"] += 1
-                else:
-                    err_msg = fido_err or "Fido returned no output"
-            except concurrent.futures.TimeoutError:
-                err_msg = f"SunPy Fido timed out after {fido_timeout_seconds}s"
-            except Exception as exc:
-                err_msg = f"{type(exc).__name__}: {exc}"
+                            pre = _image_metrics(png_target)
+                            pre_fill = pre.get("science_fill_percent")
+                            if pre_fill is not None and float(pre_fill) < 0.5:
+                                png_target.unlink(missing_ok=True)
+                                err_msg = "SunPy FITS render produced blank image"
+                            else:
+                                plate_ok = True
+                                source_label = fido_src
+                                method = "sunpy_fido_fits"
+                                dest_file = png_target
+                                _crop_science_content(png_target)
+                                post = _image_metrics(png_target)
+                                src_dims = f"{pre['width']} x {pre['height']}" if pre.get("width") else None
+                                fin_dims = f"{post['width']} x {post['height']}" if post.get("width") else src_dims
+                                fill_pct = post.get("science_fill_percent", pre_fill)
+                                status["fits_rendered_count"] += 1
+                    else:
+                        err_msg = fido_err or "Fido returned no output"
+                except concurrent.futures.TimeoutError:
+                    err_msg = f"SunPy Fido timed out after {eff_timeout}s"
+                except Exception as exc:
+                    err_msg = f"{type(exc).__name__}: {exc}"
+                if not plate_ok and entry["sunpy_kind"] == "aia" and err_msg:
+                    low_err = err_msg.lower()
+                    if any(tok in low_err for tok in ("timed out", "timeout", "connect", "fido.fetch")):
+                        aia_vso_broken = True
+                        last_aia_err = err_msg
             if not plate_ok:
                 sunpy_err = err_msg or env_info.get("error") or "SunPy FITS unavailable"
                 logger.info("SunPy FITS unavailable for %s (%s); trying direct/quicklook fallback", key, sunpy_err)

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import time
 import uuid
 from pathlib import Path
 from typing import Any, Dict, Optional
@@ -138,11 +139,14 @@ class SolarMissionControlApp:
         run_id: Optional[str] = None,
     ) -> tuple[PublishedState, Dict[str, Any]]:
         rid = run_id or f"run-{utcnow().strftime('%Y%m%dT%H%M%SZ')}-{uuid.uuid4().hex[:8]}"
+        core_t0 = time.monotonic()
         acquired = self.acquisition_cycle.run_core()
         if include_science_context:
             ctx, plates = self.acquisition_cycle.run_science_context(
                 active_regions=acquired.active_regions,
             )
+            if self.acquisition_cycle.network_enabled and (time.monotonic() - core_t0) >= 30.0:
+                acquired = self.acquisition_cycle.run_core()
             acquired.science_context = ctx
             acquired.imagery_plates = plates
             acquired.unavailable_plates = list(ctx.get("unavailable_plates") or [])

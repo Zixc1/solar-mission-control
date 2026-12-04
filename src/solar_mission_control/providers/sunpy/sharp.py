@@ -7,7 +7,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
-from solar_mission_control.providers.sunpy.imagery import _fido_file_count, _parse_fido_time
+from solar_mission_control.providers.sunpy.imagery import _build_fast_parfive_downloader, _fido_file_count, _parse_fido_time
 
 
 def _row_to_dict(row: Any, colnames: Sequence[str]) -> Dict[str, Any]:
@@ -222,9 +222,13 @@ def acquire_sharp_patch_plate(
 
         fits_dir = Path(fits_cache_dir) / "sharp"
         fits_dir.mkdir(parents=True, exist_ok=True)
+        dl = _build_fast_parfive_downloader(total_s=45.0, connect_s=10.0)
+        fetch_kw: Dict[str, Any] = {"path": str(fits_dir / "{file}"), "progress": False}
+        if dl is not None:
+            fetch_kw["downloader"] = dl
         with warnings.catch_warnings():
             warnings.filterwarnings("ignore", message=".*not the main thread.*", module="parfive.*")
-            fetched = Fido.fetch(narrow, path=str(fits_dir / "{file}"), progress=False)
+            fetched = Fido.fetch(narrow, **fetch_kw)
         if not fetched:
             return None, {"available": False, "reason": "SHARP Fido.fetch returned no file"}
 

@@ -8,6 +8,8 @@ import warnings
 from pathlib import Path
 from typing import Any, Dict, List
 
+from solar_mission_control.providers.sunpy.imagery import _build_fast_parfive_downloader
+
 
 def summarize_solo_mag_dataframe(df: Any, dataset_id: str = "SOLO_L2_MAG-RTN-NORMAL-1-MINUTE") -> Dict[str, Any]:
     """Compute finite summary statistics from a Solar Orbiter MAG RTN dataframe or row list."""
@@ -99,9 +101,13 @@ def fetch_solo_cdaweb_mag(
         slice_res = res[0, -2:] if len(res[0]) > 2 else res[0]
         dl_dir = Path(fits_cache_dir) / "cdaweb"
         dl_dir.mkdir(parents=True, exist_ok=True)
+        dl = _build_fast_parfive_downloader(total_s=25.0, connect_s=10.0)
+        fetch_kw: Dict[str, Any] = {"path": str(dl_dir / "{file}"), "progress": False}
+        if dl is not None:
+            fetch_kw["downloader"] = dl
         with warnings.catch_warnings():
             warnings.filterwarnings("ignore", message=".*not the main thread.*", module="parfive.*")
-            files = Fido.fetch(slice_res, path=str(dl_dir / "{file}"), progress=False)
+            files = Fido.fetch(slice_res, **fetch_kw)
         if not files:
             return {"available": False, "dataset": dataset_id, "reason": "CDAWeb fetch returned no files"}
         ts = TimeSeries(list(files), concatenate=True)

@@ -28,6 +28,7 @@ from solar_mission_control.providers.sunpy import (
     load_local_sunpy_context,
     query_hek_summary,
 )
+from solar_mission_control.providers.sunpy.imagery import run_with_hard_timeout
 from solar_mission_control.storage.database import Database
 from solar_mission_control.storage.event_repository import EventRepository
 from solar_mission_control.storage.observation_versions import ObservationVersionRepository
@@ -207,9 +208,7 @@ class AcquisitionCycle:
             end_iso = now_dt.strftime("%Y-%m-%dT%H:%M:%S")
             jsoc_email = os.environ.get("JSOC_EMAIL", "").strip()
             try:
-                with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
-                    fut = pool.submit(query_hek_summary, start_iso, end_iso)
-                    hek_summary = fut.result(timeout=12)
+                hek_summary = run_with_hard_timeout(query_hek_summary, 12, start_iso, end_iso)
                 ctx["hek_summary"] = hek_summary
                 ctx["hek_flares"] = {
                     "available": bool((hek_summary.get("flares") or []) or hek_summary.get("available")),
@@ -220,23 +219,22 @@ class AcquisitionCycle:
                 ctx["hek_flares"] = {"available": False, "count": 0, "error": type(exc).__name__}
 
             try:
-                with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
-                    fut = pool.submit(fetch_solo_cdaweb_mag, self.science_cache_dir / "fits")
-                    ctx["solo_cdaweb_mag"] = fut.result(timeout=20)
+                ctx["solo_cdaweb_mag"] = run_with_hard_timeout(
+                    fetch_solo_cdaweb_mag, 20, self.science_cache_dir / "fits"
+                )
             except Exception as exc:
                 ctx["solo_cdaweb_mag"] = {"available": False, "error": type(exc).__name__}
 
             if include_imagery and self.config.publication.include_images and jsoc_email:
                 try:
-                    with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
-                        fut = pool.submit(
-                            acquire_sharp_patch_plate,
-                            img_out_dir,
-                            self.science_cache_dir / "fits",
-                            jsoc_email=jsoc_email,
-                            active_regions=active_regions,
-                        )
-                        sharp_plate, sharp_meta = fut.result(timeout=75)
+                    sharp_plate, sharp_meta = run_with_hard_timeout(
+                        acquire_sharp_patch_plate,
+                        95,
+                        img_out_dir,
+                        self.science_cache_dir / "fits",
+                        jsoc_email=jsoc_email,
+                        active_regions=active_regions,
+                    )
                     ctx["hmi_sharp"] = sharp_meta
                     if sharp_plate is not None:
                         plates.append(sharp_plate)
@@ -244,15 +242,14 @@ class AcquisitionCycle:
                     ctx["hmi_sharp"] = {"available": False, "error": type(exc).__name__}
 
                 try:
-                    with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
-                        fut = pool.submit(
-                            acquire_aia_ar_cutout_plate,
-                            img_out_dir,
-                            self.science_cache_dir / "fits",
-                            jsoc_email=jsoc_email,
-                            active_regions=active_regions,
-                        )
-                        cutout_plate, cutout_meta = fut.result(timeout=75)
+                    cutout_plate, cutout_meta = run_with_hard_timeout(
+                        acquire_aia_ar_cutout_plate,
+                        95,
+                        img_out_dir,
+                        self.science_cache_dir / "fits",
+                        jsoc_email=jsoc_email,
+                        active_regions=active_regions,
+                    )
                     ctx["aia_cutout"] = cutout_meta
                     if cutout_plate is not None:
                         plates.append(cutout_plate)
