@@ -5,13 +5,13 @@ jobs:
   build-standalone:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
       - run: python tools/build_standalone.py
       - run: python tools/validate_distribution.py
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: solar-mission-control-standalone
           path: dist/
