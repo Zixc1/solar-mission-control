@@ -80,6 +80,9 @@ def derotate_maps_carrington_postel(
     return out_maps
 
 
+_HELIOVIEWER_HMI_MAG_SOURCE_ID = 19
+
+
 def _render_reprojected_hmi_png(
     rmap: Any,
     dest_png: Path,
@@ -88,10 +91,12 @@ def _render_reprojected_hmi_png(
     *,
     grid_spacing_deg: float,
     figsize: Tuple[float, float] = (8.0, 8.0),
+    is_jp2: bool = False,
 ) -> None:
     """Render a reprojected HMI map to a clean dark-theme PNG."""
     import matplotlib
     matplotlib.use("Agg", force=True)
+    import matplotlib.colors as mcolors
     import matplotlib.pyplot as plt
     try:
         import astropy.units as u  # type: ignore[import-not-found]
@@ -130,11 +135,18 @@ def _render_reprojected_hmi_png(
                     break
                 except Exception:
                     continue
+        plot_kwargs: Dict[str, Any] = {}
         if cmap_obj is not None:
-            cmap_obj.set_bad("#0b1322")
-            rmap.plot(axes=ax, cmap=cmap_obj)
+            if hasattr(cmap_obj, "with_extremes"):
+                cmap_obj = cmap_obj.with_extremes(bad="#0b1322")
+            else:
+                cmap_obj.set_bad("#0b1322")
+            plot_kwargs["cmap"] = cmap_obj
         else:
-            rmap.plot(axes=ax, cmap="hmimag")
+            plot_kwargs["cmap"] = "hmimag"
+        if is_jp2:
+            plot_kwargs["norm"] = mcolors.Normalize(vmin=0.0, vmax=255.0)
+        rmap.plot(axes=ax, **plot_kwargs)
         overlay = None
         try:
             spacing = grid_spacing_deg * u.deg if u is not None else grid_spacing_deg
@@ -188,42 +200,168 @@ def _render_reprojected_hmi_png(
         plt.close(fig)
 
 
+def _fetch_hmi_magnetogram_fits_fallback(
+    fits_cache_dir: Path,
+    *,
+    jsoc_email: str = "",
+) -> Optional[Path]:
+    """Download an HMI magnetogram FITS file (even if >24h old) for context reprojection."""
+    try:
+        import warnings
+        from astropy.time import Time  # type: ignore[import-not-found]
+        import astropy.units as u  # type: ignore[import-not-found]
+        from sunpy.net import Fido, attrs as a  # type: ignore[import-not-found]
+        from solar_mission_control.providers.sunpy.imagery import (
+            _build_fast_parfive_downloader,
+            _fido_file_count,
+            _latest_fido_slice,
+            _search_jsoc_single_latest,
+        )
+
+        end = Time.now()
+        selected = None
+        for hours, sample_min in ((24, 45), (72, 120)):
+            try:
+                res = Fido.search(
+                    a.Time(end - hours * u.hour, end),
+                    a.Instrument.hmi,
+                    a.Physobs.los_magnetic_field,
+                    a.Sample(sample_min * u.minute),
+                )
+                if _fido_file_count(res):
+                    selected = _latest_fido_slice(res)
+                    if selected is not None:
+                        break
+            except Exception:
+                continue
+
+        if selected is None and jsoc_email.strip():
+            for series, hours, sample_min in (
+                ("hmi.M_45s_nrt", 6, 45),
+                ("hmi.M_45s", 120, 180),
+            ):
+                try:
+                    selected = _search_jsoc_single_latest(
+                        Fido,
+                        a,
+                        u,
+                        Time,
+                        series=series,
+                        segment="magnetogram",
+                        hours=hours,
+                        sample_min=sample_min,
+                        end=end,
+                        jsoc_email=jsoc_email.strip(),
+                    )
+                    if selected is not None:
+                        break
+                except Exception:
+                    continue
+
+        if selected is None:
+            return None
+
+        fits_cache_dir.mkdir(parents=True, exist_ok=True)
+        dl = _build_fast_parfive_downloader()
+        fetch_kw: Dict[str, Any] = {"path": str(fits_cache_dir / "{file}"), "progress": False}
+        if dl is not None:
+            fetch_kw["downloader"] = dl
+        with warnings.catch_warnings():
+            warnings.filterwarnings("ignore", message=".*not the main thread.*", module="parfive.*")
+            fetched = Fido.fetch(selected, **fetch_kw)
+        if fetched:
+            cand = Path(str(fetched[0]))
+            if cand.is_file():
+                return cand
+    except Exception:
+        return None
+    return None
+
+
 def acquire_hmi_reprojection_plates(
     output_dir: str | Path,
     fits_cache_dir: str | Path,
     *,
     hmi_fits_path: Optional[str | Path] = None,
     active_regions: Sequence[Dict[str, Any]] = (),
+    network_enabled: bool = False,
+    jsoc_email: str = "",
+    timeout_seconds: int = 20,
 ) -> Tuple[List[Dict[str, Any]], Dict[str, Any]]:
-    """Reproject a cached full-disk HMI magnetogram to Carrington CEA and target-AR Postel (ARC)."""
-    fits_path: Optional[Path] = None
+    """Reproject a full-disk HMI magnetogram (cached FITS, Helioviewer JP2, or FITS fallback) to CEA & ARC."""
+    cache_dir = Path(fits_cache_dir)
+    source_path: Optional[Path] = None
+    source_kind = "fits"
+
     if hmi_fits_path is not None:
         cand = Path(hmi_fits_path)
         if cand.is_file():
-            fits_path = cand
-    if fits_path is None:
-        fits_path = find_latest_hmi_magnetogram_fits(fits_cache_dir)
-    if fits_path is None:
+            source_path = cand
+    if source_path is None:
+        source_path = find_latest_hmi_magnetogram_fits(cache_dir)
+
+    if source_path is None and network_enabled:
+        try:
+            from solar_mission_control.providers.sunpy.imagery import _download_helioviewer_jp2
+
+            jp2_target = cache_dir / "sdo_hmi_magnetogram_reproject.jp2"
+            jp2_path, _jp2_err = _download_helioviewer_jp2(
+                _HELIOVIEWER_HMI_MAG_SOURCE_ID,
+                jp2_target,
+                timeout_seconds=timeout_seconds,
+            )
+            if jp2_path is not None and jp2_path.is_file():
+                source_path = jp2_path
+                source_kind = "helioviewer_jp2"
+        except Exception:
+            pass
+
+    if source_path is None and network_enabled:
+        fallback_fits = _fetch_hmi_magnetogram_fits_fallback(cache_dir, jsoc_email=jsoc_email)
+        if fallback_fits is not None and fallback_fits.is_file():
+            source_path = fallback_fits
+            source_kind = "fits"
+
+    if source_path is None:
         return [], {"available": False, "reason": "No cached full-disk HMI magnetogram FITS available"}
 
     try:
         from astropy.coordinates import SkyCoord  # type: ignore[import-not-found]
         import astropy.units as u  # type: ignore[import-not-found]
-        import sunpy.map  # type: ignore[import-not-found]
         from sunpy.coordinates import frames, propagate_with_solar_surface  # type: ignore[import-not-found]
+        from solar_mission_control.providers.sunpy.imagery import (
+            _load_sunpy_map,
+            _quiet_sunpy_map_metadata,
+        )
     except Exception as exc:
         return [], {"available": False, "reason": f"Missing optional dependency: {type(exc).__name__}: {exc}"}
 
     try:
-        smap = sunpy.map.Map(str(fits_path))
-        if isinstance(smap, list):
-            smap = smap[0]
+        with _quiet_sunpy_map_metadata():
+            smap = _load_sunpy_map(source_path)
         obs_dt = smap.date.to_datetime(timezone.utc)
         if obs_dt.tzinfo is None:
             obs_dt = obs_dt.replace(tzinfo=timezone.utc)
         obs_iso = obs_dt.isoformat()
     except Exception as exc:
         return [], {"available": False, "reason": f"{type(exc).__name__}: {exc}"}
+
+    is_jp2 = source_kind == "helioviewer_jp2"
+    cea_badge = (
+        "SDO/HMI Carrington CEA Map [SunPy Reproject / HV JP2]"
+        if is_jp2
+        else "SDO/HMI Carrington CEA Map [SunPy Reproject]"
+    )
+    cea_source = (
+        "SunPy Reproject / Helioviewer HMI JP2 Carrington CEA"
+        if is_jp2
+        else "SunPy Reproject / HMI Carrington CEA"
+    )
+    postel_source = (
+        "SunPy Reproject / Helioviewer HMI JP2 Postel ARC (Rigid Carrington)"
+        if is_jp2
+        else "SunPy Reproject / HMI Postel ARC (Rigid Carrington)"
+    )
 
     out_dir = Path(output_dir)
     plates: List[Dict[str, Any]] = []
@@ -240,10 +378,11 @@ def acquire_hmi_reprojection_plates(
         _render_reprojected_hmi_png(
             cea_map,
             cea_png,
-            "SDO/HMI Carrington CEA Map [SunPy Reproject]",
+            cea_badge,
             obs_iso,
             grid_spacing_deg=30.0,
             figsize=(9.6, 5.4),
+            is_jp2=is_jp2,
         )
         cea_ok = True
         projection_codes.append("CEA")
@@ -252,7 +391,7 @@ def acquire_hmi_reprojection_plates(
             "title": "SDO/HMI Carrington CEA Map",
             "caption": "Full-disk HMI line-of-sight magnetogram reprojected to Carrington Cylindrical Equal-Area (CEA).",
             "category": "sdo",
-            "source": "SunPy Reproject / HMI Carrington CEA",
+            "source": cea_source,
             "method": "sunpy_hmi_cea",
             "observation_time_utc": obs_iso,
             "filename": "sdo_hmi_carrington_cea.png",
@@ -262,6 +401,7 @@ def acquire_hmi_reprojection_plates(
         cea_err = f"{type(exc).__name__}: {exc}"
 
     ar_label, lat_deg, lon_deg = pick_target_active_region(active_regions)
+    ar_name = ar_label or "Disk Center"
     hgc_lon: Optional[float] = None
     hgc_lat: Optional[float] = None
     try:
@@ -281,21 +421,27 @@ def acquire_hmi_reprojection_plates(
         with propagate_with_solar_surface(rotation_model="rigid"):
             postel_map = smap.reproject_to(postel_header)
         postel_png = out_dir / "sdo_hmi_ar_postel.png"
+        postel_badge = (
+            f"SDO/HMI Postel ARC ({ar_name}) [SunPy Rigid Carrington / HV JP2]"
+            if is_jp2
+            else f"SDO/HMI Postel ARC ({ar_name}) [SunPy Rigid Carrington]"
+        )
         _render_reprojected_hmi_png(
             postel_map,
             postel_png,
-            f"SDO/HMI Postel ARC ({ar_label or 'Disk Center'}) [SunPy Rigid Carrington]",
+            postel_badge,
             obs_iso,
             grid_spacing_deg=5.0,
+            is_jp2=is_jp2,
         )
         postel_ok = True
         projection_codes.append("ARC")
         plates.append({
             "key": "sdo_hmi_ar_postel",
-            "title": f"SDO/HMI Postel ARC ({ar_label or 'Disk Center'})",
+            "title": f"SDO/HMI Postel ARC ({ar_name})",
             "caption": "Active-region Postel (ARC) projection centered in rigid Carrington coordinates.",
             "category": "sdo",
-            "source": "SunPy Reproject / HMI Postel ARC (Rigid Carrington)",
+            "source": postel_source,
             "method": "sunpy_hmi_postel",
             "observation_time_utc": obs_iso,
             "filename": "sdo_hmi_ar_postel.png",
@@ -308,12 +454,13 @@ def acquire_hmi_reprojection_plates(
         "available": bool(cea_ok or postel_ok),
         "cea_available": cea_ok,
         "postel_available": postel_ok,
-        "target_ar": ar_label or "Disk Center",
+        "target_ar": ar_name,
         "carrington_lon_deg": hgc_lon,
         "carrington_lat_deg": hgc_lat,
         "projection_codes": projection_codes,
         "rotation_model": "rigid",
-        "source_fits": fits_path.name,
+        "source_input": source_kind,
+        "source_fits": source_path.name,
     }
     if cea_err:
         meta["cea_error"] = cea_err

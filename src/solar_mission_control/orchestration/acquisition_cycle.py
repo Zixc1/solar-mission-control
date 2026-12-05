@@ -234,11 +234,14 @@ class AcquisitionCycle:
                     hmi_hint = (ctx.get("sunpy") or {}).get("hmi_magnetogram_fits_path")
                     reproj_plates, reproj_meta = run_with_hard_timeout(
                         acquire_hmi_reprojection_plates,
-                        45,
+                        75,
                         img_out_dir,
                         self.science_cache_dir / "fits",
                         hmi_fits_path=hmi_hint,
                         active_regions=active_regions,
+                        network_enabled=self.network_enabled,
+                        jsoc_email=jsoc_email,
+                        timeout_seconds=min(25, int(self.config.general.network_timeout_seconds)),
                     )
                     ctx["hmi_reprojection"] = reproj_meta
                     plates.extend(reproj_plates)

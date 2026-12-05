@@ -483,3 +483,151 @@ class TestSunpyExtended(unittest.TestCase):
                 self.assertEqual(c.axislabel, "")
                 self.assertFalse(c.ticks_visible)
                 self.assertFalse(c.ticklabel_visible)
+
+    def test_render_reprojected_hmi_png_jp2_uses_uint8_norm(self) -> None:
+        import tempfile
+        from pathlib import Path
+        import matplotlib.axes
+        import matplotlib.colors as mcolors
+        import numpy as np
+        from solar_mission_control.providers.sunpy.hmi_reproject import _render_reprojected_hmi_png
+
+        class _FakeWCSAxes(matplotlib.axes.Axes):
+            pass
+
+        captured: dict[str, object] = {}
+
+        class _FakeMap:
+            def __init__(self) -> None:
+                self.data = np.array([[120.0, 135.0], [128.0, 140.0]], dtype=float)
+
+            def _as_mpl_axes(self):
+                return _FakeWCSAxes, {}
+
+            def plot(self, axes=None, cmap=None, norm=None):
+                captured["cmap"] = cmap
+                captured["norm"] = norm
+                return axes.imshow(self.data, cmap=cmap, norm=norm)
+
+            def draw_grid(self, axes=None, **kwargs):
+                return None
+
+        with tempfile.TemporaryDirectory() as td:
+            out_png = Path(td) / "cea_jp2.png"
+            _render_reprojected_hmi_png(
+                _FakeMap(),
+                out_png,
+                "SDO/HMI Carrington CEA Map [SunPy Reproject / HV JP2]",
+                "2026-12-05T11:28:53+00:00",
+                grid_spacing_deg=30.0,
+                figsize=(9.6, 5.4),
+                is_jp2=True,
+            )
+            self.assertTrue(out_png.is_file())
+            self.assertIsInstance(captured.get("norm"), mcolors.Normalize)
+            self.assertEqual(captured["norm"].vmin, 0.0)
+            self.assertEqual(captured["norm"].vmax, 255.0)
+
+    def test_hmi_reprojection_uses_helioviewer_jp2_and_jsoc_fallback_when_cache_empty(self) -> None:
+        import tempfile
+        from datetime import datetime, timezone
+        from pathlib import Path
+        from types import ModuleType, SimpleNamespace
+        from unittest.mock import patch
+        import solar_mission_control.providers.sunpy.hmi_reproject as reproj_mod
+        import solar_mission_control.providers.sunpy.imagery as imagery_mod
+
+        with tempfile.TemporaryDirectory() as td:
+            fits_dir = Path(td) / "fits"
+            out_dir = Path(td) / "out"
+
+            # 1. Offline mode (default): zero network calls, returns unavailable
+            with patch.object(imagery_mod, "_download_helioviewer_jp2") as dl_mock, \
+                 patch.object(reproj_mod, "_fetch_hmi_magnetogram_fits_fallback") as fits_mock:
+                plates, meta = acquire_hmi_reprojection_plates(out_dir, fits_dir)
+                self.assertEqual(plates, [])
+                self.assertFalse(meta["available"])
+                dl_mock.assert_not_called()
+                fits_mock.assert_not_called()
+
+            # 2. Online mode with empty cache: Tier 2 downloads Helioviewer HMI JP2 (sourceId=19)
+            class _FakeReprojMap:
+                date = SimpleNamespace(to_datetime=lambda tz=None: datetime(2026, 12, 5, 11, 28, 53, tzinfo=timezone.utc))
+                observer_coordinate = "earth"
+
+                def reproject_to(self, header):
+                    return self
+
+            fake_u = SimpleNamespace(deg=1)
+            fake_skycoord = lambda *a, **kw: SimpleNamespace(
+                transform_to=lambda frame: SimpleNamespace(lon=SimpleNamespace(to_value=lambda unit: 150.0), lat=SimpleNamespace(to_value=lambda unit: 0.35))
+            )
+            fake_astropy = ModuleType("astropy")
+            fake_astropy_coords = ModuleType("astropy.coordinates")
+            fake_astropy_coords.SkyCoord = fake_skycoord  # type: ignore[attr-defined]
+            fake_astropy_units = ModuleType("astropy.units")
+            fake_astropy_units.deg = 1  # type: ignore[attr-defined]
+            fake_sunpy = ModuleType("sunpy")
+            fake_sunpy_coords = ModuleType("sunpy.coordinates")
+            fake_sunpy_coords.frames = SimpleNamespace(  # type: ignore[attr-defined]
+                HeliographicStonyhurst="HGS",
+                HeliographicCarrington=lambda **kw: "HGC",
+            )
+            fake_sunpy_coords.propagate_with_solar_surface = lambda **kw: imagery_mod._quiet_sunpy_map_metadata()  # type: ignore[attr-defined]
+
+            def fake_hv_dl(source_id, dest_jp2, **kwargs):
+                dest_jp2.parent.mkdir(parents=True, exist_ok=True)
+                dest_jp2.write_bytes(b"\x00\x00\x00\x0cjP  " + b"\x00" * 100)
+                return dest_jp2, None
+
+            render_calls = []
+
+            def fake_render(rmap, dest_png, badge, obs_iso, *, grid_spacing_deg, figsize=(8.0, 8.0), is_jp2=False):
+                render_calls.append((badge, is_jp2))
+                dest_png.parent.mkdir(parents=True, exist_ok=True)
+                dest_png.write_bytes(b"\x89PNG\r\n\x1a\n")
+
+            with patch.dict(
+                "sys.modules",
+                {
+                    "astropy": fake_astropy,
+                    "astropy.coordinates": fake_astropy_coords,
+                    "astropy.units": fake_astropy_units,
+                    "sunpy": fake_sunpy,
+                    "sunpy.coordinates": fake_sunpy_coords,
+                },
+            ), \
+                 patch.object(imagery_mod, "_download_helioviewer_jp2", side_effect=fake_hv_dl) as dl_mock, \
+                 patch.object(reproj_mod, "_fetch_hmi_magnetogram_fits_fallback") as fits_mock, \
+                 patch.object(imagery_mod, "_load_sunpy_map", return_value=_FakeReprojMap()), \
+                 patch.object(reproj_mod, "build_hmi_cea_header", return_value={}), \
+                 patch.object(reproj_mod, "build_ar_postel_header", return_value={}), \
+                 patch.object(reproj_mod, "_render_reprojected_hmi_png", side_effect=fake_render):
+                plates, meta = acquire_hmi_reprojection_plates(
+                    out_dir,
+                    fits_dir,
+                    network_enabled=True,
+                    jsoc_email="ops@example.org",
+                )
+
+            dl_mock.assert_called_once()
+            self.assertEqual(dl_mock.call_args[0][0], 19)
+            fits_mock.assert_not_called()
+            self.assertTrue(meta["available"])
+            self.assertEqual(meta["source_input"], "helioviewer_jp2")
+            self.assertEqual(len(plates), 2)
+            self.assertTrue(all(is_jp2 for _, is_jp2 in render_calls))
+            self.assertIn("Helioviewer HMI JP2", plates[0]["source"])
+
+            # 3. If Tier 2 Helioviewer fails, Tier 3 invokes _fetch_hmi_magnetogram_fits_fallback with jsoc_email
+            (fits_dir / "sdo_hmi_magnetogram_reproject.jp2").unlink(missing_ok=True)
+            with patch.object(imagery_mod, "_download_helioviewer_jp2", return_value=(None, "down")), \
+                 patch.object(reproj_mod, "_fetch_hmi_magnetogram_fits_fallback", return_value=None) as fits_mock:
+                plates2, meta2 = acquire_hmi_reprojection_plates(
+                    out_dir,
+                    fits_dir,
+                    network_enabled=True,
+                    jsoc_email="ops@example.org",
+                )
+            fits_mock.assert_called_once_with(fits_dir, jsoc_email="ops@example.org")
+            self.assertFalse(meta2["available"])
