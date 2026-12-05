@@ -1034,10 +1034,11 @@ def _try_sunpy_fido_plate(
     elif kind == "solo_eui":
         wl_nm = float(entry.get("wavelength_nm") or 17.4)
         soar_prod = str(entry.get("soar_product") or "eui-fsi174-image").lower()
-        try:
-            import sunpy_soar  # noqa: F401  # type: ignore[import-not-found]
-        except Exception:
-            pass
+        if not hasattr(a, "soar"):
+            try:
+                import sunpy_soar  # noqa: F401  # type: ignore[import-not-found]
+            except Exception:
+                pass
         if hasattr(a, "soar"):
             for days, lvl in ((30, 2), (30, 1)):
                 try:
@@ -1086,28 +1087,34 @@ def _try_sunpy_fido_plate(
     if selected is None:
         vso_err = "No matching VSO/JSOC FITS records in search window"
     else:
-        try:
-            fits_cache_dir.mkdir(parents=True, exist_ok=True)
-            dl = _build_fast_parfive_downloader()
-            fetch_kw: Dict[str, Any] = {"path": str(fits_cache_dir / "{file}"), "progress": False}
-            if dl is not None:
-                fetch_kw["downloader"] = dl
-            with warnings.catch_warnings():
-                warnings.filterwarnings("ignore", message=".*not the main thread.*", module="parfive.*")
-                fetched = Fido.fetch(selected, **fetch_kw)
-            if not fetched:
-                vso_err = "Fido.fetch returned no local FITS file"
-            else:
-                fits_path = Path(str(fetched[0]))
-                if not fits_path.is_file():
-                    vso_err = f"Fetched FITS missing on disk: {fits_path.name}"
+        latest_dt = _latest_fido_timestamp(selected)
+        if latest_dt is not None:
+            age_h = (datetime.now(timezone.utc) - latest_dt).total_seconds() / 3600.0
+            if age_h > DEFAULT_SUNPY_MAX_AGE_HOURS:
+                vso_err = f"VSO/JSOC FITS stale ({age_h:.1f}h old > {DEFAULT_SUNPY_MAX_AGE_HOURS:.0f}h limit)"
+        if vso_err is None:
+            try:
+                fits_cache_dir.mkdir(parents=True, exist_ok=True)
+                dl = _build_fast_parfive_downloader()
+                fetch_kw: Dict[str, Any] = {"path": str(fits_cache_dir / "{file}"), "progress": False}
+                if dl is not None:
+                    fetch_kw["downloader"] = dl
+                with warnings.catch_warnings():
+                    warnings.filterwarnings("ignore", message=".*not the main thread.*", module="parfive.*")
+                    fetched = Fido.fetch(selected, **fetch_kw)
+                if not fetched:
+                    vso_err = "Fido.fetch returned no local FITS file"
                 else:
-                    obs_iso = _render_fits_with_sunpy(fits_path, dest_png, entry["title"], kind)
-                    return obs_iso, source_label, None
-        except Exception as exc:
-            if kind not in ("lasco_c2", "lasco_c3", "solo_eui"):
-                raise
-            vso_err = f"{type(exc).__name__}: {exc}"
+                    fits_path = Path(str(fetched[0]))
+                    if not fits_path.is_file():
+                        vso_err = f"Fetched FITS missing on disk: {fits_path.name}"
+                    else:
+                        obs_iso = _render_fits_with_sunpy(fits_path, dest_png, entry["title"], kind)
+                        return obs_iso, source_label, None
+            except Exception as exc:
+                if kind not in ("lasco_c2", "lasco_c3", "solo_eui"):
+                    raise
+                vso_err = f"{type(exc).__name__}: {exc}"
 
     if kind in ("lasco_c2", "lasco_c3", "solo_eui"):
         hv_obs, hv_src, hv_err = _try_helioviewer_jp2_plate(entry, dest_png, fits_cache_dir)

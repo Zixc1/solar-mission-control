@@ -86,3 +86,88 @@ class TestParsing(unittest.TestCase):
         deproj = deproject_cme_stereoscopic(cme)
         self.assertIsNotNone(deproj)
         self.assertEqual(deproj["v_3d_deprojected_kms"], geom["geometry_speed_estimate_kms"])
+
+    def test_goes_xray_and_protons_fail_over_to_secondary_and_mark_zero_flux_invalid(self) -> None:
+        from datetime import datetime, timedelta, timezone
+        from solar_mission_control.config.models import RiskConfig
+        from solar_mission_control.domain.enums import ProductStatus, QualityStatus, TransportStatus
+        from solar_mission_control.processing.quality_assessment import build_measurements
+        from solar_mission_control.providers.noaa.endpoints import NOAA_ENDPOINTS
+        from solar_mission_control.providers.noaa.goes_protons import fetch_goes_protons
+        from solar_mission_control.providers.noaa.goes_xray import fetch_goes_xray
+        from solar_mission_control.transport.fetch_result import FetchResult
+
+        now = datetime(2026, 12, 5, 14, 45, tzinfo=timezone.utc)
+        fresh_ts = (now - timedelta(minutes=2)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        stale_ts = (now - timedelta(hours=4)).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+        class _FakeClient:
+            def __init__(self, responses):
+                self.responses = responses
+                self.calls = []
+
+            def fetch_json(self, url, provider="", product=""):
+                self.calls.append(url)
+                return FetchResult(
+                    url=url,
+                    status=TransportStatus.OK,
+                    http_status=200,
+                    data=self.responses[url],
+                    retrieved_at=now.isoformat(),
+                )
+
+        # 1. X-ray primary (GOES-18) in eclipse (flux=0.0) -> fails over to secondary (GOES-19)
+        xray_client = _FakeClient({
+            NOAA_ENDPOINTS["goes_xray"]: [{"time_tag": fresh_ts, "satellite": 18, "energy": "0.1-0.8nm", "flux": 0.0}],
+            NOAA_ENDPOINTS["goes_xray_secondary"]: [{"time_tag": fresh_ts, "satellite": 19, "energy": "0.1-0.8nm", "flux": 6.0e-7}],
+        })
+        xr_res = fetch_goes_xray(xray_client, reference_time=now)
+        self.assertEqual(xr_res.product_status, ProductStatus.VALID)
+        self.assertEqual(xr_res.records[-1].satellite, "19")
+        self.assertAlmostEqual(xr_res.records[-1].flux_long, 6.0e-7)
+        self.assertEqual(len(xray_client.calls), 2)
+
+        # Healthy primary makes only 1 call
+        healthy_xr = _FakeClient({
+            NOAA_ENDPOINTS["goes_xray"]: [{"time_tag": fresh_ts, "satellite": 19, "energy": "0.1-0.8nm", "flux": 5.5e-7}],
+        })
+        xr_ok = fetch_goes_xray(healthy_xr, reference_time=now)
+        self.assertEqual(len(healthy_xr.calls), 1)
+        self.assertEqual(xr_ok.records[-1].satellite, "19")
+
+        # 2. Protons primary stale (4h) -> fails over to fresh secondary (GOES-19)
+        pr_client = _FakeClient({
+            NOAA_ENDPOINTS["goes_protons"]: [{"time_tag": stale_ts, "satellite": 18, "energy": ">=10 MeV", "flux": 0.24}],
+            NOAA_ENDPOINTS["goes_protons_secondary"]: [{"time_tag": fresh_ts, "satellite": 19, "energy": ">=10 MeV", "flux": 0.23}],
+        })
+        pr_res = fetch_goes_protons(pr_client, reference_time=now)
+        self.assertEqual(pr_res.records[-1].satellite, "19")
+        self.assertEqual(len(pr_client.calls), 2)
+
+        # Both stale -> remains fail-closed (keeps primary, does not fabricate freshness)
+        both_stale = _FakeClient({
+            NOAA_ENDPOINTS["goes_protons"]: [{"time_tag": stale_ts, "satellite": 18, "energy": ">=10 MeV", "flux": 0.24}],
+            NOAA_ENDPOINTS["goes_protons_secondary"]: [{"time_tag": stale_ts, "satellite": 19, "energy": ">=10 MeV", "flux": 0.23}],
+        })
+        pr_stale = fetch_goes_protons(both_stale, reference_time=now)
+        self.assertEqual(pr_stale.records[-1].satellite, "18")
+
+        # 3. Non-positive X-ray flux in build_measurements is marked INVALID with NON_POSITIVE_FLUX
+        zero_xr = fetch_goes_xray(
+            _FakeClient({
+                NOAA_ENDPOINTS["goes_xray"]: [{"time_tag": fresh_ts, "satellite": 18, "energy": "0.1-0.8nm", "flux": 0.0}],
+                NOAA_ENDPOINTS["goes_xray_secondary"]: [{"time_tag": fresh_ts, "satellite": 19, "energy": "0.1-0.8nm", "flux": 0.0}],
+            }),
+            reference_time=now,
+        )
+        meas = build_measurements(
+            xray=zero_xr.records,
+            protons=[],
+            solar_wind=[],
+            kp=[],
+            dst=[],
+            risk_cfg=RiskConfig(),
+            reference_time=now,
+        )
+        self.assertEqual(meas["xray_flux"].quality_status, QualityStatus.INVALID.value)
+        self.assertIn("NON_POSITIVE_FLUX", meas["xray_flux"].quality_flags)

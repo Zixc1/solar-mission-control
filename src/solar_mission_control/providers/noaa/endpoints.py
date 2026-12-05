@@ -6,7 +6,9 @@ NOAA_BASE = "https://services.swpc.noaa.gov"
 
 NOAA_ENDPOINTS = {
     "goes_xray": f"{NOAA_BASE}/json/goes/primary/xrays-1-day.json",
+    "goes_xray_secondary": f"{NOAA_BASE}/json/goes/secondary/xrays-1-day.json",
     "goes_protons": f"{NOAA_BASE}/json/goes/primary/integral-protons-1-day.json",
+    "goes_protons_secondary": f"{NOAA_BASE}/json/goes/secondary/integral-protons-1-day.json",
     "rtsw_plasma": f"{NOAA_BASE}/json/rtsw/rtsw_wind_1m.json",
     "rtsw_mag": f"{NOAA_BASE}/json/rtsw/rtsw_mag_1m.json",
     "kp_observations": f"{NOAA_BASE}/products/noaa-planetary-k-index.json",

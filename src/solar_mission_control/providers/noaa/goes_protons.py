@@ -4,7 +4,9 @@ from __future__ import annotations
 
 from collections import defaultdict
 from datetime import datetime
-from typing import Dict, List, Tuple
+from typing import Dict, List, Optional, Sequence, Tuple
+
+from solar_mission_control.core.clock import ensure_utc, utcnow
 
 from solar_mission_control.domain.enums import ProductStatus
 from solar_mission_control.domain.telemetry import ProtonData
@@ -85,6 +87,45 @@ def parse_goes_protons_payload(fetch: FetchResult) -> ProductResult[List[ProtonD
     )
 
 
-def fetch_goes_protons(client: TransportClient, url: str | None = None) -> ProductResult[List[ProtonData]]:
+def _latest_protons_metrics(
+    records: Sequence[ProtonData],
+    ref_dt: datetime,
+    max_age_seconds: int = 3600,
+) -> Tuple[Optional[datetime], bool]:
+    """Return (latest_valid_ts, is_healthy) for GOES >=10 MeV proton records."""
+    valid = [r for r in records if is_finite_number(r.flux_10mev) and float(r.flux_10mev) >= 0.0]
+    if not valid:
+        return None, False
+    latest = max(valid, key=lambda r: r.timestamp)
+    age_s = (ref_dt - ensure_utc(latest.timestamp)).total_seconds()
+    return latest.timestamp, age_s <= max_age_seconds
+
+
+def fetch_goes_protons(
+    client: TransportClient,
+    url: str | None = None,
+    *,
+    max_age_seconds: int = 3600,
+    reference_time: Optional[datetime] = None,
+) -> ProductResult[List[ProtonData]]:
     fetch = client.fetch_json(url or NOAA_ENDPOINTS["goes_protons"], provider="noaa", product="protons")
-    return parse_goes_protons_payload(fetch)
+    primary = parse_goes_protons_payload(fetch)
+    if url is not None:
+        return primary
+
+    ref_dt = ensure_utc(reference_time) if reference_time is not None else utcnow()
+    p_ts, p_healthy = _latest_protons_metrics(primary.records, ref_dt, max_age_seconds)
+    if primary.product_status == ProductStatus.VALID and p_healthy:
+        return primary
+
+    sec_fetch = client.fetch_json(NOAA_ENDPOINTS["goes_protons_secondary"], provider="noaa", product="protons")
+    secondary = parse_goes_protons_payload(sec_fetch)
+    if secondary.product_status != ProductStatus.VALID:
+        return primary
+
+    s_ts, s_healthy = _latest_protons_metrics(secondary.records, ref_dt, max_age_seconds)
+    if s_healthy and not p_healthy:
+        return secondary
+    if s_ts is not None and (p_ts is None or s_ts > p_ts):
+        return secondary
+    return primary

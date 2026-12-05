@@ -56,6 +56,14 @@ def build_measurements(
         latest_xr = max(xr_valid, key=lambda x: x.timestamp)
         fr = evaluate_freshness(latest_xr.timestamp, risk_cfg.max_xray_age_seconds, now)
         spec = MEASUREMENT_SPECS["xray_flux_long"]
+        xr_flags: List[str] = []
+        if not is_finite_number(latest_xr.flux_short):
+            xr_flags.append("MISSING_SHORT_CHANNEL")
+        if float(latest_xr.flux_long) <= 0.0:
+            xr_flags.append("NON_POSITIVE_FLUX")
+            xr_status = QualityStatus.INVALID.value
+        else:
+            xr_status = fr.status.value
         out["xray_flux"] = Measurement(
             name="xray_flux",
             value=float(latest_xr.flux_long),
@@ -66,8 +74,8 @@ def build_measurements(
             retrieved_at=latest_xr.retrieved_at,
             provider_issued_at=latest_xr.provider_issued_at,
             coordinate_frame=spec.coordinate_frame,
-            quality_status=fr.status.value,
-            quality_flags=("MISSING_SHORT_CHANNEL",) if not is_finite_number(latest_xr.flux_short) else (),
+            quality_status=xr_status,
+            quality_flags=tuple(xr_flags),
             age_seconds=fr.age_seconds,
             payload_hash=latest_xr.payload_hash,
         )

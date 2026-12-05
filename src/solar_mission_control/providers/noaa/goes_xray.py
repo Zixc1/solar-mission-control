@@ -4,7 +4,9 @@ from __future__ import annotations
 
 from collections import defaultdict
 from datetime import datetime
-from typing import Any, Dict, List, Tuple
+from typing import Any, Dict, List, Optional, Sequence, Tuple
+
+from solar_mission_control.core.clock import ensure_utc, utcnow
 
 from solar_mission_control.domain.enums import ProductStatus
 from solar_mission_control.domain.telemetry import XRayData
@@ -84,6 +86,47 @@ def parse_goes_xray_payload(fetch: FetchResult) -> ProductResult[List[XRayData]]
     )
 
 
-def fetch_goes_xray(client: TransportClient, url: str | None = None) -> ProductResult[List[XRayData]]:
+def _latest_xray_metrics(
+    records: Sequence[XRayData],
+    ref_dt: datetime,
+    max_age_seconds: int = 3600,
+) -> Tuple[Optional[datetime], Optional[float], bool]:
+    """Return (latest_positive_ts, latest_positive_flux, is_healthy) for GOES X-ray records."""
+    pos = [r for r in records if is_finite_number(r.flux_long) and float(r.flux_long) > 0.0]
+    if not pos:
+        return None, None, False
+    latest = max(pos, key=lambda r: r.timestamp)
+    age_s = (ref_dt - ensure_utc(latest.timestamp)).total_seconds()
+    return latest.timestamp, float(latest.flux_long), age_s <= max_age_seconds
+
+
+def fetch_goes_xray(
+    client: TransportClient,
+    url: str | None = None,
+    *,
+    max_age_seconds: int = 3600,
+    reference_time: Optional[datetime] = None,
+) -> ProductResult[List[XRayData]]:
     fetch = client.fetch_json(url or NOAA_ENDPOINTS["goes_xray"], provider="noaa", product="xray")
-    return parse_goes_xray_payload(fetch)
+    primary = parse_goes_xray_payload(fetch)
+    if url is not None:
+        return primary
+
+    ref_dt = ensure_utc(reference_time) if reference_time is not None else utcnow()
+    p_ts, p_flux, p_healthy = _latest_xray_metrics(primary.records, ref_dt, max_age_seconds)
+    if primary.product_status == ProductStatus.VALID and p_healthy:
+        return primary
+
+    sec_fetch = client.fetch_json(NOAA_ENDPOINTS["goes_xray_secondary"], provider="noaa", product="xray")
+    secondary = parse_goes_xray_payload(sec_fetch)
+    if secondary.product_status != ProductStatus.VALID:
+        return primary
+
+    s_ts, s_flux, s_healthy = _latest_xray_metrics(secondary.records, ref_dt, max_age_seconds)
+    if s_healthy and not p_healthy:
+        return secondary
+    if s_flux is not None and p_flux is None:
+        return secondary
+    if s_ts is not None and p_ts is not None and s_ts > p_ts:
+        return secondary
+    return primary

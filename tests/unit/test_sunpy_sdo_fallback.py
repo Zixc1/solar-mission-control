@@ -565,3 +565,75 @@ class TestSunpySdoFallback(unittest.TestCase):
         self.assertAlmostEqual(float(captured["tr"].Tx.to_value(u.arcsec)), expected, places=2)
         self.assertAlmostEqual(float(captured["bl"].Ty.to_value(u.arcsec)), -expected, places=2)
         self.assertAlmostEqual(float(captured["tr"].Ty.to_value(u.arcsec)), expected, places=2)
+
+    def test_try_sunpy_fido_plate_skips_fetch_when_selected_record_is_stale(self) -> None:
+        from datetime import datetime, timedelta, timezone
+        from types import ModuleType
+
+        stale_dt = datetime.now(timezone.utc) - timedelta(hours=87)
+        fetch_called = False
+
+        class _FakeFido:
+            @staticmethod
+            def search(*args, **kwargs):
+                return [[1]]
+
+            @staticmethod
+            def fetch(*args, **kwargs):
+                nonlocal fetch_called
+                fetch_called = True
+                return []
+
+        class _FakeTime:
+            @staticmethod
+            def now():
+                return datetime.now(timezone.utc)
+
+        fake_astropy = ModuleType("astropy")
+        fake_astropy_time = ModuleType("astropy.time")
+        fake_astropy_time.Time = _FakeTime  # type: ignore[attr-defined]
+        fake_astropy_units = ModuleType("astropy.units")
+        fake_astropy_units.hour = timedelta(hours=1)  # type: ignore[attr-defined]
+        fake_astropy_units.minute = timedelta(minutes=1)  # type: ignore[attr-defined]
+        fake_astropy_units.day = timedelta(days=1)  # type: ignore[attr-defined]
+        fake_astropy_units.angstrom = 1  # type: ignore[attr-defined]
+        fake_sunpy = ModuleType("sunpy")
+        fake_sunpy_net = ModuleType("sunpy.net")
+        fake_sunpy_net.Fido = _FakeFido  # type: ignore[attr-defined]
+        fake_sunpy_net.attrs = SimpleNamespace(  # type: ignore[attr-defined]
+            Time=lambda s, e: ("Time", s, e),
+            Instrument=SimpleNamespace(hmi=("Instrument", "HMI")),
+            Physobs=SimpleNamespace(los_magnetic_field=("Physobs", "los"), intensity=("Physobs", "int")),
+            Sample=lambda val: ("Sample", val),
+            jsoc=SimpleNamespace(
+                Series=lambda s: ("Series", s),
+                Segment=lambda seg: ("Segment", seg),
+                Notify=lambda em: ("Notify", em),
+            ),
+        )
+
+        entry = {"key": "sdo_hmi_magnetogram", "title": "SDO/HMI Magnetogram", "sunpy_kind": "hmi_mag"}
+        with tempfile.TemporaryDirectory() as td:
+            with patch.dict(
+                "sys.modules",
+                {
+                    "astropy": fake_astropy,
+                    "astropy.time": fake_astropy_time,
+                    "astropy.units": fake_astropy_units,
+                    "sunpy": fake_sunpy,
+                    "sunpy.net": fake_sunpy_net,
+                },
+            ), \
+                 patch.object(imagery_mod, "_search_jsoc_single_latest", return_value=[[{"T_REC": "stale"}]]), \
+                 patch.object(imagery_mod, "_latest_fido_timestamp", return_value=stale_dt):
+                obs, src, err = imagery_mod._try_sunpy_fido_plate(
+                    entry,
+                    Path(td) / "hmi.png",
+                    Path(td) / "fits",
+                    jsoc_email="ops@example.org",
+                )
+
+        self.assertFalse(fetch_called)
+        self.assertIsNone(obs)
+        self.assertIsNone(src)
+        self.assertIn("stale", str(err).lower())
