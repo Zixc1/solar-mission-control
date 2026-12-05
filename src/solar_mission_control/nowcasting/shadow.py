@@ -17,6 +17,7 @@ from solar_mission_control.nowcasting.ensemble_diagnostics import combine_real_m
 from solar_mission_control.nowcasting.features import HourlyFeatureVector, build_hourly_features
 from solar_mission_control.nowcasting.issuance import compute_input_snapshot_id
 from solar_mission_control.nowcasting.model_registry import ModelRecord
+from solar_mission_control.nowcasting.onnx_model import OnnxNowcastMember
 from solar_mission_control.nowcasting.physical_model import dst_to_kp_estimate, predict_dst_physical
 from solar_mission_control.nowcasting.ridge_model import (
     RidgeModelState,
@@ -49,6 +50,7 @@ def issue_candidate_forecast(
     l1_selection: L1SourceSelection,
     conformal_half_widths: Optional[Dict[int, float]] = None,
     pretrained_ridge_by_horizon: Optional[Dict[int, RidgeModelState]] = None,
+    onnx_member: Optional[OnnxNowcastMember] = None,
     climatology_mean_dst: float = -15.0,
     input_quality: str = "VALID",
     reference_time: Optional[datetime] = None,
@@ -163,6 +165,26 @@ def issue_candidate_forecast(
                 point = pers_val
                 members = {"persistence": pers_val}
                 fallback_mode = "persistence_only_fallback"
+        elif spec.mode == "onnx_only":
+            onnx_val = onnx_member.predict_from_vector(latest, h_int) if (onnx_member is not None and onnx_member.available) else None
+            if onnx_val is not None:
+                point = onnx_val
+                members = {"onnx": onnx_val}
+                fallback_mode = "single_member_onnx"
+            else:
+                point = pers_val
+                members = {"persistence": pers_val}
+                fallback_mode = "persistence_only_fallback"
+        elif spec.mode == "phys_onnx":
+            onnx_val = onnx_member.predict_from_vector(latest, h_int) if (onnx_member is not None and onnx_member.available) else None
+            if onnx_val is not None:
+                point = round(0.65 * phys_val + 0.35 * onnx_val, 2)
+                members = {"physical": phys_val, "onnx": onnx_val}
+                fallback_mode = "phys_onnx_blend"
+            else:
+                point = phys_val
+                members = {"physical": phys_val}
+                fallback_mode = "single_member_physical"
         elif spec.mode == "ridge_only":
             if ridge_val is not None:
                 point = ridge_val
@@ -257,6 +279,7 @@ class ShadowEvaluator:
         l1_selection: L1SourceSelection,
         conformal_by_model: Optional[Dict[str, Dict[int, float]]] = None,
         pretrained_ridge_by_horizon: Optional[Dict[int, RidgeModelState]] = None,
+        onnx_member: Optional[OnnxNowcastMember] = None,
         climatology_mean_dst: float = -15.0,
         input_quality: str = "VALID",
         reference_time: Optional[datetime] = None,
@@ -273,6 +296,7 @@ class ShadowEvaluator:
                 l1_selection=l1_selection,
                 conformal_half_widths=hw,
                 pretrained_ridge_by_horizon=pretrained_ridge_by_horizon,
+                onnx_member=onnx_member,
                 climatology_mean_dst=climatology_mean_dst,
                 input_quality=input_quality,
                 reference_time=reference_time,

@@ -115,7 +115,7 @@ def build_forecast_issuance(
         if ridge is not None:
             members["ridge"] = predict_ridge_dst(ridge, latest)
         if onnx_member is not None and onnx_member.available:
-            onnx_pred = onnx_member.predict([latest.dst_nt, latest.ey_mv_m, latest.newell, latest.speed_kms, latest.pdyn_npa, float(h_int)])
+            onnx_pred = onnx_member.predict_from_vector(latest, h_int)
             if onnx_pred is not None:
                 members["onnx"] = onnx_pred
 
