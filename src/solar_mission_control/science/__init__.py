@@ -17,6 +17,7 @@ from solar_mission_control.science.historical_analogs import (
     load_historical_storms,
 )
 from solar_mission_control.science.magnetopause import MagnetopauseResult, shue_magnetopause_standoff
+from solar_mission_control.science.physics_nowcast import build_physics_nowcast_advisory, propagate_l1_to_earth
 from solar_mission_control.science.shock_analysis import ShockDetection, detect_interplanetary_shock, magnetic_coplanarity
 
 __all__ = [
@@ -24,6 +25,8 @@ __all__ = [
     "CMEGeometryScreening",
     "MagnetopauseResult",
     "ShockDetection",
+    "build_physics_nowcast_advisory",
+    "propagate_l1_to_earth",
     "compute_magnetosphere_coupling",
     "dawn_dusk_electric_field_mv_m",
     "dbm_transit_hours",

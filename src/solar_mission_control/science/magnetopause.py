@@ -16,6 +16,7 @@ class MagnetopauseResult:
     geosynchronous_compression: bool = False
     units: str = "R_E"
     model: str = "Shue_1998"
+    screen_note: str = "Subsolar magnetopause compression screen (6.6 R_E); flank/nightside GEO exposure depends on spacecraft local time."
 
     def to_dict(self) -> Dict[str, Any]:
         return asdict(self)

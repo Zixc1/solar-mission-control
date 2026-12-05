@@ -14,6 +14,7 @@ def build_diagnostics_section(snapshot_data: Dict[str, Any]) -> Dict[str, Any]:
         "shock": diag.get("shock") or {"detected": False},
         "auroral": diag.get("auroral") or {"available": False},
         "coupling": diag.get("coupling") or {"available": False},
+        "physics_nowcast": diag.get("physics_nowcast") or {"available": False},
         "storm_analog": diag.get("storm_analog"),
         "storm_analogs": list(diag.get("storm_analogs") or []),
         "stereo_geometry": diag.get("stereo_geometry") or {},

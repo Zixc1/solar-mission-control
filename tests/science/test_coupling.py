@@ -34,7 +34,9 @@ class TestCouplingPhysics(unittest.TestCase):
         res = compute_magnetosphere_coupling(sw, kp=5.3)
         self.assertTrue(res["available"])
         self.assertGreater(res["polar_cap_potential_kv"], 20.0)
-        self.assertGreater(res["akasofu_epsilon_gw"], 0.0)
+        # Exact SI Perreault & Akasofu (1978) with v=650, by=4, bz=-12, l0=7 R_E -> ~1622 GW
+        self.assertGreater(res["akasofu_epsilon_gw"], 1000.0)
+        self.assertLess(res["akasofu_epsilon_gw"], 2500.0)
         self.assertGreater(res["fac_activity_index"], 0.0)
 
         copl = magnetic_coplanarity((3.0, -1.0, 2.0), (5.0, 4.0, -6.0))

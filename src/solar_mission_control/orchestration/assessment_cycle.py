@@ -35,6 +35,7 @@ from solar_mission_control.science.cme_uncertainty import estimate_cme_arrival_u
 from solar_mission_control.science.coupling import compute_magnetosphere_coupling, dynamic_pressure_npa, newell_coupling
 from solar_mission_control.science.historical_analogs import find_nearest_storm_analog, find_storm_analogs
 from solar_mission_control.science.magnetopause import shue_magnetopause_standoff
+from solar_mission_control.science.physics_nowcast import build_physics_nowcast_advisory
 from solar_mission_control.science.shock_analysis import detect_interplanetary_shock
 from solar_mission_control.storage.database import Database
 from solar_mission_control.storage.observation_versions import ObservationVersionRepository
@@ -478,11 +479,27 @@ class AssessmentCycle:
             trend_info=trend_info,
         )
 
+        mp_dict = shue_magnetopause_standoff(pdyn, bz).to_dict()
+        shock_dict = detect_interplanetary_shock(obs_sw).to_dict()
+        coup_dict = compute_magnetosphere_coupling(obs_sw, kp_val)
+        phys_nowcast = build_physics_nowcast_advisory(
+            obs_sw,
+            coupling=coup_dict,
+            magnetopause=mp_dict,
+            shock=shock_dict,
+            auroral=auroral_now,
+            xray_flux_long=xr_val,
+            proton_10mev=p10_val,
+            kp=kp_val,
+            reference_time=now,
+        )
+
         diagnostics = json_safe_value({
-            "magnetopause": shue_magnetopause_standoff(pdyn, bz).to_dict(),
-            "shock": detect_interplanetary_shock(obs_sw).to_dict(),
+            "magnetopause": mp_dict,
+            "shock": shock_dict,
             "auroral": auroral_now,
-            "coupling": compute_magnetosphere_coupling(obs_sw, kp_val),
+            "coupling": coup_dict,
+            "physics_nowcast": phys_nowcast,
             "storm_analog": find_nearest_storm_analog(kp_val, dst_val, sp),
             "storm_analogs": find_storm_analogs(kp_val, dst_val, sp, bz, top_n=3),
             "stereo_geometry": {
@@ -540,6 +557,7 @@ class AssessmentCycle:
                     "active_count": alerts_cls.get("active_count", 0),
                     "recent_72h_count": alerts_cls.get("recent_72h_count", 0),
                     "by_severity": alerts_cls.get("by_severity", {}),
+                    "radio_bursts": alerts_cls.get("radio_bursts") or {},
                     "active": (alerts_cls.get("active") or [])[:10],
                     "recent_72h": (alerts_cls.get("recent_72h") or [])[:15],
                 },

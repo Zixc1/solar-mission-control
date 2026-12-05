@@ -13,6 +13,8 @@ class AuroralScreening:
     available: bool
     equatorward_geomag_lat_deg: Optional[float] = None
     visibility_band: str = "UNAVAILABLE"
+    coordinate_frame: str = "geomagnetic_dipole_approx"
+    uncertainty_deg: Optional[float] = None
     experimental_note: str = "Empirical Kp screening (Starkov/Feldstein approximation)"
 
     def to_dict(self) -> Dict[str, Any]:
@@ -33,4 +35,10 @@ def estimate_auroral_boundary(kp: Optional[float]) -> AuroralScreening:
         band = "Sub-auroral / High-latitude"
     else:
         band = "Polar / Auroral oval only"
-    return AuroralScreening(available=True, equatorward_geomag_lat_deg=lat, visibility_band=band)
+    return AuroralScreening(
+        available=True,
+        equatorward_geomag_lat_deg=lat,
+        visibility_band=band,
+        coordinate_frame="geomagnetic_dipole_approx",
+        uncertainty_deg=2.5,
+    )

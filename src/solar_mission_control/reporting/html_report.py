@@ -1152,6 +1152,7 @@ def render_html_dashboard(
     mp = diag["magnetopause"]
     aur = diag["auroral"]
     coup = diag["coupling"]
+    phys_nc = diag.get("physics_nowcast") or {}
     shk = diag["shock"]
     stereo = diag["stereo_geometry"]
     analogs = diag["storm_analogs"]
@@ -1201,6 +1202,23 @@ def render_html_dashboard(
     if radio_bursts.get("type_iii_active"):
         rb_flags.append(f"Type-III ({radio_bursts.get('type_iii_count', 1)})")
     radio_burst_line = ", ".join(rb_flags) if rb_flags else "None active (24h)"
+    prop_nc = phys_nc.get("propagation") or {}
+    drv_nc = phys_nc.get("driving_family") or {}
+    assets_nc = phys_nc.get("asset_watches") or {}
+    l1_obs_str = str(prop_nc.get("observed_at_l1_utc") or "Unavailable")[:19].replace("T", " ")
+    arr_str = (
+        f"{str(prop_nc.get('estimated_arrival_utc'))[:19].replace('T', ' ')} (~{prop_nc.get('lead_time_minutes')} min)"
+        if prop_nc.get("estimated_arrival_utc")
+        else "Suppressed (stale/unavailable)"
+    )
+    drv_avg_str = (
+        f"5m {format_number(drv_nc.get('avg_5m'), '.0f')} / 15m {format_number(drv_nc.get('avg_15m'), '.0f')} / 60m {format_number(drv_nc.get('avg_60m'), '.0f')} ({drv_nc.get('trend', 'unknown')})"
+        if drv_nc.get("available")
+        else "Unavailable"
+    )
+    geo_watch_st = (assets_nc.get("geo_satellites") or {}).get("status", "UNKNOWN")
+    grid_watch_st = (assets_nc.get("power_grids_pipelines") or {}).get("status", "UNKNOWN")
+    hf_watch_st = (assets_nc.get("hf_aviation_radiation") or {}).get("status", "UNKNOWN")
     solo_line = (
         f"|B| med {format_number(solo_mag_ctx.get('median_bt_nt'), '.1f')} nT (max {format_number(solo_mag_ctx.get('max_bt_nt'), '.1f')} nT)"
         if solo_mag_ctx.get("available")
@@ -1226,10 +1244,16 @@ def render_html_dashboard(
     diag_html = (
         f'<div class="card"><h3>Magnetopause Standoff (Shue 1998)</h3>'
         f'<div class="card-value">{_esc(format_number(mp.get("standoff_re"), ".2f"))} R_E</div>'
-        f'<p class="muted">GEO compression (6.6 R_E): {"YES" if mp.get("geosynchronous_compression") else "NO"}</p></div>'
+        f'<p class="muted">Subsolar GEO screen (&lt;=6.6 R_E): {"YES" if mp.get("geosynchronous_compression") else "NO"}</p></div>'
         f'<div class="card"><h3>Auroral Equatorward Screening</h3>'
         f'<div class="card-value">{_esc(format_number(aur.get("equatorward_geomag_lat_deg"), ".1f"))} deg</div>'
-        f'<p class="muted">{_esc(aur.get("visibility_band", "UNAVAILABLE"))}</p></div>'
+        f'<p class="muted">{_esc(aur.get("visibility_band", "UNAVAILABLE"))} (±{_esc(format_number(aur.get("uncertainty_deg"), ".1f"))}° geomag)</p></div>'
+        f'<div class="card"><h3>L1→Earth Physics Nowcast (Shadow)</h3>'
+        f'<p>Incoming: <strong>{_esc(str(phys_nc.get("incoming_condition") or "unknown").replace("_", " ").upper())}</strong> | '
+        f'Quality: {_esc(prop_nc.get("data_freshness", "unavailable"))} / {_esc(prop_nc.get("propagation_quality", "unavailable"))}</p>'
+        f'<p class="muted">L1 Obs: {_esc(l1_obs_str)} | Est. Arrival: {_esc(arr_str)}</p>'
+        f'<p class="muted">Newell Family: {_esc(drv_avg_str)}</p>'
+        f'<p class="muted">Watches — GEO: {_esc(geo_watch_st)} | Grid: {_esc(grid_watch_st)} | HF/Rad: {_esc(hf_watch_st)}</p></div>'
         f'<div class="card"><h3>Magnetosphere Coupling</h3>'
         f'<p>Boyle: <strong>{_esc(format_number(coup.get("polar_cap_potential_kv"), ".1f"))} kV</strong> | '
         f'Akasofu eps: <strong>{_esc(format_number(coup.get("akasofu_epsilon_gw"), ".1f"))} GW</strong></p>'

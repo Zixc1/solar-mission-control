@@ -17,7 +17,8 @@ class ShockDetection:
     density_ratio: Optional[float] = None
     bt_ratio: Optional[float] = None
     coplanarity_angle_deg: Optional[float] = None
-    summary: str = "No interplanetary shock detected"
+    summary: str = "No interplanetary shock candidate"
+    candidate_confidence: str = "none"
     temperature_ratio: Optional[float] = None
     normal_status: str = "degenerate"
     normal_vector: Optional[list[float]] = None
@@ -134,10 +135,16 @@ def detect_interplanetary_shock(samples: Sequence[SolarWindData]) -> ShockDetect
         and n_ratio is not None and n_ratio >= 1.5
         and b_ratio is not None and b_ratio >= 1.4
     )
+    if not detected:
+        confidence = "none"
+    elif dv >= 75.0 and n_ratio is not None and n_ratio >= 1.8 and b_ratio is not None and b_ratio >= 1.6:
+        confidence = "high"
+    else:
+        confidence = "moderate"
     summary = (
-        f"Forward IP shock signature: dV={dv:.0f} km/s, n2/n1={n_ratio:.2f}, B2/B1={b_ratio:.2f}"
+        f"Forward IP shock candidate: dV={dv:.0f} km/s, n2/n1={n_ratio:.2f}, B2/B1={b_ratio:.2f}"
         if detected
-        else "No interplanetary shock signature"
+        else "No interplanetary shock candidate"
     )
     return ShockDetection(
         detected=detected,
@@ -146,6 +153,7 @@ def detect_interplanetary_shock(samples: Sequence[SolarWindData]) -> ShockDetect
         bt_ratio=round(b_ratio, 2) if b_ratio is not None else None,
         coplanarity_angle_deg=copl_deg,
         summary=summary,
+        candidate_confidence=confidence,
         temperature_ratio=temp_ratio,
         normal_status=normal_status,
         normal_vector=normal_vec,

@@ -9,6 +9,9 @@ from typing import Any, Dict, Optional, Sequence
 from solar_mission_control.domain.telemetry import SolarWindData
 from solar_mission_control.processing.finite_numbers import is_finite_number
 
+# Exact SI Perreault & Akasofu (1978) factor with l0 = 7 R_E (6.371e6 m) for v [km/s], B [nT] -> GW
+AKASOFU_EPSILON_SI_GW_FACTOR = (4.0 * math.pi / (4.0 * math.pi * 1.0e-7)) * ((7.0 * 6.371e6) ** 2) * 1.0e3 * 1.0e-18 * 1.0e-9
+
 
 def imf_clock_angle(by_nt: Optional[float], bz_nt: Optional[float]) -> Optional[float]:
     """Compute IMF clock angle theta_c = atan2(|By|, Bz) in radians [0, pi]."""
@@ -111,7 +114,7 @@ def compute_cumulative_coupling_metrics(
                 bt_yz = math.hypot(by, bz)
                 theta = math.acos(max(-1.0, min(1.0, bz / bt_yz))) if bt_yz > 0.0 else 0.0
                 sh = math.sin(theta / 2.0)
-                eps_gw = 2.0e-3 * v * bt_yz * bt_yz * (sh ** 4)
+                eps_gw = AKASOFU_EPSILON_SI_GW_FACTOR * v * bt_yz * bt_yz * (sh ** 4)
                 int_eps_gj += eps_gw * (dt_h * 3600.0)
                 nc = newell_coupling(v, by, bz) or 0.0
                 int_newell += nc * dt_h
@@ -169,7 +172,7 @@ def compute_magnetosphere_coupling(
     sh = math.sin(theta / 2.0)
 
     boyle = 1.0e-4 * v * v + 11.7 * bt_yz * (sh ** 3)
-    epsilon = 2.0e-3 * v * bt_yz * bt_yz * (sh ** 4)
+    epsilon = AKASOFU_EPSILON_SI_GW_FACTOR * v * bt_yz * bt_yz * (sh ** 4)
     pdyn = dynamic_pressure_npa(v, n_val) if n is not None else None
     newell = newell_coupling(v, by_val, bz)
 
