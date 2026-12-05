@@ -246,7 +246,7 @@ class AcquisitionCycle:
                     ctx["hmi_reprojection"] = reproj_meta
                     plates.extend(reproj_plates)
                 except Exception as exc:
-                    ctx["hmi_reprojection"] = {"available": False, "error": type(exc).__name__}
+                    ctx["hmi_reprojection"] = {"available": False, "error": f"{type(exc).__name__}: {exc}"}
 
         if self.config.acquisition.enable_sunpy_context and self.network_enabled:
             now_dt = utcnow()

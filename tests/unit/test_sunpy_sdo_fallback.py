@@ -230,6 +230,10 @@ class TestSunpySdoFallback(unittest.TestCase):
             imagery_mod.run_with_hard_timeout(_stuck, 0.1)
         elapsed = time.monotonic() - t0
         self.assertLess(elapsed, 1.0)
+        self.assertEqual(
+            imagery_mod.run_with_hard_timeout(lambda *, timeout_seconds: timeout_seconds, 1.0, timeout_seconds=20),
+            20,
+        )
 
     def test_lasco_vso_search_omits_sample_and_jsoc_and_widens_window(self) -> None:
         from datetime import datetime, timedelta, timezone

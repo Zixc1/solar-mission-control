@@ -24,6 +24,7 @@ logger = logging.getLogger(__name__)
 def run_with_hard_timeout(
     fn: Callable[..., Any],
     timeout_seconds: float,
+    /,
     *args: Any,
     **kwargs: Any,
 ) -> Any:
