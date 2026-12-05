@@ -406,3 +406,80 @@ class TestSunpyExtended(unittest.TestCase):
         self.assertTrue(rb["type_iii_active"])
         self.assertEqual(rb["type_ii_count"], 1)
         self.assertEqual(rb["type_iii_count"], 1)
+
+    def test_render_reprojected_hmi_png_dark_nan_and_hidden_axes(self) -> None:
+        import tempfile
+        from pathlib import Path
+        import matplotlib.axes
+        import numpy as np
+        from solar_mission_control.providers.sunpy.hmi_reproject import _render_reprojected_hmi_png
+
+        class _FakeCoord:
+            def __init__(self) -> None:
+                self.axislabel = "Stonyhurst Longitude"
+                self.ticks_visible = True
+                self.ticklabel_visible = True
+
+            def set_axislabel(self, val: str) -> None:
+                self.axislabel = val
+
+            def set_ticks_visible(self, val: bool) -> None:
+                self.ticks_visible = val
+
+            def set_ticklabel_visible(self, val: bool) -> None:
+                self.ticklabel_visible = val
+
+        class _FakeFrame:
+            def __init__(self) -> None:
+                self.color = None
+
+            def set_color(self, val: str) -> None:
+                self.color = val
+
+        class _FakeCoords(list):
+            def __init__(self) -> None:
+                super().__init__([_FakeCoord(), _FakeCoord()])
+                self.frame = _FakeFrame()
+
+        class _FakeWCSAxes(matplotlib.axes.Axes):
+            def __init__(self, *args, **kwargs) -> None:
+                super().__init__(*args, **kwargs)
+                self.coords = _FakeCoords()
+
+        captured = {"cmap": None, "overlay": [_FakeCoord(), _FakeCoord()]}
+
+        class _FakeMap:
+            def __init__(self) -> None:
+                self.data = np.array([[np.nan, 10.0], [-10.0, np.nan]], dtype=float)
+
+            def _as_mpl_axes(self):
+                return _FakeWCSAxes, {}
+
+            def plot(self, axes=None, cmap=None):
+                captured["cmap"] = cmap
+                return axes.imshow(self.data, cmap=cmap)
+
+            def draw_grid(self, axes=None, **kwargs):
+                return captured["overlay"]
+
+        with tempfile.TemporaryDirectory() as td:
+            out_png = Path(td) / "cea.png"
+            _render_reprojected_hmi_png(
+                _FakeMap(),
+                out_png,
+                "SDO/HMI Carrington CEA Map [Test]",
+                "2026-12-05T09:00:00+00:00",
+                grid_spacing_deg=30.0,
+                figsize=(9.6, 5.4),
+            )
+            self.assertTrue(out_png.is_file())
+            self.assertTrue(out_png.read_bytes().startswith(b"\x89PNG"))
+            self.assertIsNotNone(captured["cmap"])
+            bad_rgba = tuple(captured["cmap"].get_bad())
+            self.assertAlmostEqual(bad_rgba[0], 11 / 255.0, places=2)
+            self.assertAlmostEqual(bad_rgba[1], 19 / 255.0, places=2)
+            self.assertAlmostEqual(bad_rgba[2], 34 / 255.0, places=2)
+            for c in captured["overlay"]:
+                self.assertEqual(c.axislabel, "")
+                self.assertFalse(c.ticks_visible)
+                self.assertFalse(c.ticklabel_visible)

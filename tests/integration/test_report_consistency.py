@@ -448,3 +448,51 @@ class TestReportConsistency(unittest.TestCase):
         self.assertIn("Proprietary", readme_text)
         self.assertNotIn("MIT License", readme_text)
         self.assertNotIn("License-MIT", readme_text)
+
+    def test_rbe_normalized_timestamp_and_dashboard_css_wrapping(self) -> None:
+        now = datetime(2026, 12, 5, 10, 0, tzinfo=timezone.utc)
+        cfg = AppConfig()
+        meas = build_measurements(
+            xray=[XRayData(now - timedelta(minutes=2), 1e-7, 2.0e-6, retrieved_at=now.isoformat())],
+            protons=[ProtonData(now - timedelta(minutes=2), 0.5, 0.1, 0.05, retrieved_at=now.isoformat())],
+            solar_wind=[SolarWindData(now - timedelta(minutes=2), 450.0, 5.0, 1e5, -2.0, 5.0, source="DSCOVR", active=True, retrieved_at=now.isoformat())],
+            kp=[KpObservation(now - timedelta(hours=1), 2.0, retrieved_at=now.isoformat())],
+            dst=[DstObservation(now - timedelta(minutes=10), -10.0, retrieved_at=now.isoformat())],
+            risk_cfg=cfg.risk,
+            reference_time=now,
+        )
+        qual = assess_data_quality(meas, cfg.risk.required_components, donki_status="AVAILABLE")
+        risk, outlook = RiskEngine(cfg.risk).assess(meas)
+        events_payload = {
+            "rbe": [
+                {
+                    "rbe_id": "2026-12-05T06:00:00-RBE-001",
+                    "event_time": (now - timedelta(hours=4)).isoformat(),
+                },
+                {
+                    "rbe_id": "2026-12-03T06:00:00-RBE-OLD",
+                    "event_time": (now - timedelta(hours=48)).isoformat(),
+                },
+            ]
+        }
+        snap = build_report_snapshot(
+            run_id="run-rbe-norm",
+            config=cfg,
+            measurements=meas,
+            quality=qual,
+            risk=risk,
+            outlook=outlook,
+            events=events_payload,
+            generated_at=now.isoformat(),
+        )
+        htm = render_html_dashboard(snap, asset_prefix="./", static_mode=True)
+        self.assertIn("2026-12-05T06:00:00-RBE-001", htm)
+        self.assertIn("<time>2026-12-05 06:00Z</time>", htm)
+        self.assertNotIn("<time>N/A</time>", htm)
+        self.assertNotIn("2026-12-03T06:00:00-RBE-OLD", htm)
+
+        css_path = Path(__file__).resolve().parents[2] / "src" / "solar_mission_control" / "assets" / "static" / "css" / "dashboard.css"
+        css_text = css_path.read_text(encoding="utf-8")
+        self.assertIn(".events-table th, .events-table td { text-align: left; padding: 0.48rem 0.62rem; border-bottom: 1px solid var(--border); vertical-align: top; white-space: nowrap; }", css_text)
+        self.assertIn(".events-table td:last-child { white-space: normal; overflow-wrap: break-word; }", css_text)
+        self.assertIn("-webkit-line-clamp: 3;", css_text)

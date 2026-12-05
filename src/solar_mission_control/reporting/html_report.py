@@ -543,9 +543,12 @@ def _render_alerts_event_feed(
             or (bool(c.get("is_earth_directed")) and str(c.get("activity_id") or "").strip() in active_arrival_ids)
         )
     ]
+    def _rbe_ts(r: Dict[str, Any]) -> Any:
+        return r.get("event_time") or r.get("eventTime") or r.get("start_time")
+
     rbe_list = [
         r for r in (raw.get("rbe") or ())
-        if isinstance(r, dict) and _is_within_passed_window(r.get("eventTime") or r.get("start_time"), now_ref)
+        if isinstance(r, dict) and _is_within_passed_window(_rbe_ts(r), now_ref)
     ]
     swpc_combined = [
         item for item in (swpc_alerts.get("active") or [])
@@ -579,7 +582,7 @@ def _render_alerts_event_feed(
         [_ts_epoch(f.get("peak_time") or f.get("begin_time")) for f in flares]
         + [_ts_epoch(a.get("issue_datetime")) for a in swpc_dedup]
         + [_ts_epoch(c.get("start_time")) for c in cmes]
-        + [_ts_epoch(r.get("eventTime") or r.get("start_time")) for r in rbe_list]
+        + [_ts_epoch(_rbe_ts(r)) for r in rbe_list]
     )
     ref_epoch = max(all_epochs) if all_epochs else 0.0
     recent_cutoff = max(0.0, ref_epoch - 86400.0)
@@ -599,7 +602,7 @@ def _render_alerts_event_feed(
         ),
         reverse=True,
     )
-    rbe_list.sort(key=lambda r: _ts_epoch(r.get("eventTime") or r.get("start_time")), reverse=True)
+    rbe_list.sort(key=lambda r: _ts_epoch(_rbe_ts(r)), reverse=True)
     cmes.sort(
         key=lambda c: (
             1 if (bool(c.get("is_earth_directed")) and _ts_epoch(c.get("start_time")) >= max(0.0, ref_epoch - 72 * 3600.0)) else 0,
@@ -732,6 +735,8 @@ def _render_alerts_event_feed(
             )
         )
     for r in rbe_list[:5]:
+        rbe_id = str(r.get("rbe_id") or r.get("activity_id") or r.get("activityID") or "").strip()
+        rbe_body = f"DONKI RBE {rbe_id} at geostationary orbit" if rbe_id else "DONKI RBE at geostationary orbit"
         radio_cards.append(
             _feed_card(
                 tone_cls="feed-sev-m",
@@ -740,8 +745,8 @@ def _render_alerts_event_feed(
                 pill_cls="sp-m",
                 pill_txt="RBE",
                 heading="Radiation Belt Enhancement",
-                ts_val=r.get("eventTime") or r.get("start_time"),
-                body=f"DONKI RBE {r.get('activityID') or ''} at geostationary orbit",
+                ts_val=_rbe_ts(r),
+                body=rbe_body,
                 status_note="GEO Electron Flux",
             )
         )

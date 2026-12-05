@@ -87,6 +87,7 @@ def _render_reprojected_hmi_png(
     obs_iso: str,
     *,
     grid_spacing_deg: float,
+    figsize: Tuple[float, float] = (8.0, 8.0),
 ) -> None:
     """Render a reprojected HMI map to a clean dark-theme PNG."""
     import matplotlib
@@ -94,21 +95,64 @@ def _render_reprojected_hmi_png(
     import matplotlib.pyplot as plt
     import astropy.units as u  # type: ignore[import-not-found]
 
+    try:
+        import sunpy.visualization.colormaps  # noqa: F401  # type: ignore[import-not-found]
+    except Exception:
+        pass
+
+    def _strip_coords_axes(coords: Any) -> None:
+        if coords is None:
+            return
+        for c in coords:
+            try:
+                c.set_axislabel("")
+                c.set_ticks_visible(False)
+                c.set_ticklabel_visible(False)
+            except Exception:
+                pass
+
     dest_png.parent.mkdir(parents=True, exist_ok=True)
-    fig = plt.figure(figsize=(8.0, 8.0), dpi=135, facecolor="#050b14")
+    fig = plt.figure(figsize=figsize, dpi=135, facecolor="#050b14")
     try:
         ax = fig.add_subplot(projection=rmap)
-        rmap.plot(axes=ax, cmap="hmimag")
+        ax.set_facecolor("#0b1322")
+        cmap_obj = None
+        for cmap_name in ("hmimag", "gray"):
+            try:
+                cmap_obj = matplotlib.colormaps[cmap_name].copy()
+                break
+            except Exception:
+                try:
+                    cmap_obj = plt.get_cmap(cmap_name).copy()
+                    break
+                except Exception:
+                    continue
+        if cmap_obj is not None:
+            cmap_obj.set_bad("#0b1322")
+            rmap.plot(axes=ax, cmap=cmap_obj)
+        else:
+            rmap.plot(axes=ax, cmap="hmimag")
+        overlay = None
         try:
-            rmap.draw_grid(axes=ax, grid_spacing=grid_spacing_deg * u.deg, alpha=0.4)
+            overlay = rmap.draw_grid(
+                axes=ax,
+                grid_spacing=grid_spacing_deg * u.deg,
+                color="#38bdf8",
+                alpha=0.35,
+            )
         except Exception:
             pass
         ax.set_title("")
         try:
-            for c in ax.coords:
-                c.set_axislabel("")
-                c.set_ticks_visible(False)
-                c.set_ticklabel_visible(False)
+            ax.set_xlabel("")
+            ax.set_ylabel("")
+        except Exception:
+            pass
+        try:
+            _strip_coords_axes(getattr(ax, "coords", None))
+            _strip_coords_axes(overlay)
+            if hasattr(ax, "coords") and hasattr(ax.coords, "frame"):
+                ax.coords.frame.set_color("#1e293b")
         except Exception:
             ax.set_axis_off()
         ax.text(
@@ -195,6 +239,7 @@ def acquire_hmi_reprojection_plates(
             "SDO/HMI Carrington CEA Map [SunPy Reproject]",
             obs_iso,
             grid_spacing_deg=30.0,
+            figsize=(9.6, 5.4),
         )
         cea_ok = True
         projection_codes.append("CEA")
