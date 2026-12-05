@@ -93,7 +93,10 @@ def _render_reprojected_hmi_png(
     import matplotlib
     matplotlib.use("Agg", force=True)
     import matplotlib.pyplot as plt
-    import astropy.units as u  # type: ignore[import-not-found]
+    try:
+        import astropy.units as u  # type: ignore[import-not-found]
+    except Exception:
+        u = None
 
     try:
         import sunpy.visualization.colormaps  # noqa: F401  # type: ignore[import-not-found]
@@ -134,9 +137,10 @@ def _render_reprojected_hmi_png(
             rmap.plot(axes=ax, cmap="hmimag")
         overlay = None
         try:
+            spacing = grid_spacing_deg * u.deg if u is not None else grid_spacing_deg
             overlay = rmap.draw_grid(
                 axes=ax,
-                grid_spacing=grid_spacing_deg * u.deg,
+                grid_spacing=spacing,
                 color="#38bdf8",
                 alpha=0.35,
             )
