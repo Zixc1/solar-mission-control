@@ -302,6 +302,8 @@ class TestSunpySdoFallback(unittest.TestCase):
             )
 
         with tempfile.TemporaryDirectory() as td:
+            from datetime import datetime, timezone
+
             with patch.object(imagery_mod, "_check_sunpy_env", return_value=env), \
                  patch.object(imagery_mod, "_try_sunpy_fido_plate", side_effect=fake_fido_plate), \
                  patch.object(imagery_mod, "_try_helioviewer_jp2_plate", return_value=(None, None, "offline")), \
@@ -312,6 +314,7 @@ class TestSunpySdoFallback(unittest.TestCase):
                     network_enabled=True,
                     enable_sunpy=True,
                     enable_stereo=False,
+                    reference_time=datetime(2026, 12, 4, 20, 0, tzinfo=timezone.utc),
                 )
 
         c2 = next(it for it in acquired if it["key"] == "lasco_c2")
@@ -385,6 +388,8 @@ class TestSunpySdoFallback(unittest.TestCase):
             )
 
         with tempfile.TemporaryDirectory() as td:
+            from datetime import datetime, timezone
+
             with patch.object(imagery_mod, "_check_sunpy_env", return_value=env), \
                  patch.object(imagery_mod, "_try_sunpy_fido_plate", side_effect=RuntimeError("SOAR timeout")), \
                  patch.object(imagery_mod, "_try_helioviewer_jp2_plate", side_effect=fake_hv_jp2), \
@@ -395,9 +400,168 @@ class TestSunpySdoFallback(unittest.TestCase):
                     network_enabled=True,
                     enable_sunpy=True,
                     enable_stereo=False,
+                    reference_time=datetime(2026, 12, 4, 20, 0, tzinfo=timezone.utc),
                 )
 
         eui_174 = next(it for it in acquired if it["key"] == "solo_eui_fsi174")
         self.assertEqual(eui_174["method"], "sunpy_helioviewer_jp2")
         self.assertEqual(eui_174["source"], "SunPy Map / Helioviewer JP2 (Quicklook)")
         self.assertEqual(status["helioviewer_jp2_count"], 1)
+
+    def test_stale_sunpy_fits_over_24h_falls_back_to_fresher_source(self) -> None:
+        from datetime import datetime, timezone
+
+        env = {
+            "sunpy_available": True,
+            "sunpy_version": "7.1.2",
+            "astropy_version": "6.1.0",
+            "fido_available": True,
+            "error": None,
+        }
+        ref_now = datetime(2026, 12, 5, 12, 0, tzinfo=timezone.utc)
+
+        def fake_stale_fido(entry, dest_png, fits_cache_dir, jsoc_email=""):
+            _write_dummy_jpg(Path(dest_png))
+            Path(dest_png).write_bytes(Path(dest_png).read_bytes() + b"\x00" * 2048)
+            return "2026-12-03T12:00:00+00:00", "SunPy Fido / VSO 72h sampled", None
+
+        def fake_hv_jp2(entry, dest_png, fits_cache_dir, timeout_seconds=20):
+            if entry["key"] == "solo_eui_fsi174":
+                _write_dummy_jpg(Path(dest_png))
+                Path(dest_png).write_bytes(Path(dest_png).read_bytes() + b"\x00" * 2048)
+                return "2026-12-05T00:00:55+00:00", "SunPy Map / ROB SWHV JP2 (Quicklook)", None
+            return None, None, "offline"
+
+        def fake_dl(key, url, dest_path, timeout_seconds=20, network_enabled=True):
+            _write_dummy_jpg(Path(dest_path))
+            return _TinyJpegDownload(
+                ok=True,
+                path=Path(dest_path),
+                observation_time_utc="2026-12-05T11:45:00+00:00",
+                error=None,
+            )
+
+        with tempfile.TemporaryDirectory() as td:
+            out_dir = Path(td) / "out"
+            with patch.object(imagery_mod, "_check_sunpy_env", return_value=env), \
+                 patch.object(imagery_mod, "_try_sunpy_fido_plate", side_effect=fake_stale_fido), \
+                 patch.object(imagery_mod, "_try_helioviewer_jp2_plate", side_effect=fake_hv_jp2), \
+                 patch.object(imagery_mod, "download_image", side_effect=fake_dl):
+                acquired, status = imagery_mod.acquire_solar_imagery(
+                    out_dir,
+                    Path(td) / "fits",
+                    network_enabled=True,
+                    enable_sunpy=True,
+                    enable_stereo=False,
+                    reference_time=ref_now,
+                )
+            self.assertEqual(list(out_dir.glob(".*.stale.png")), [])
+
+        sdo_193 = next(it for it in acquired if it["key"] == "sdo_aia_193")
+        self.assertEqual(sdo_193["method"], "sdo_direct_fallback")
+        self.assertEqual(sdo_193["source"], "NASA SDO Direct (SunPy Fallback)")
+        self.assertIn("stale", str(sdo_193.get("fallback_reason") or "").lower())
+
+        eui_174 = next(it for it in acquired if it["key"] == "solo_eui_fsi174")
+        self.assertEqual(eui_174["method"], "sunpy_helioviewer_jp2")
+        self.assertEqual(eui_174["source"], "SunPy Map / ROB SWHV JP2 (Quicklook)")
+        self.assertIn("stale", str(eui_174.get("fallback_reason") or "").lower())
+        self.assertEqual(status["fits_rendered_count"], 0)
+
+    def test_stale_sunpy_fits_restored_when_all_fallbacks_fail(self) -> None:
+        from datetime import datetime, timezone
+
+        env = {
+            "sunpy_available": True,
+            "sunpy_version": "7.1.2",
+            "astropy_version": "6.1.0",
+            "fido_available": True,
+            "error": None,
+        }
+        ref_now = datetime(2026, 12, 5, 12, 0, tzinfo=timezone.utc)
+
+        def fake_stale_fido(entry, dest_png, fits_cache_dir, jsoc_email=""):
+            _write_dummy_jpg(Path(dest_png))
+            Path(dest_png).write_bytes(Path(dest_png).read_bytes() + b"\x00" * 2048)
+            return "2026-12-04T00:00:00+00:00", "SunPy Fido / VSO 72h sampled", None
+
+        def fake_dl_fail(key, url, dest_path, timeout_seconds=20, network_enabled=True):
+            return _TinyJpegDownload(ok=False, path=None, observation_time_utc=None, error="HTTP 503")
+
+        with tempfile.TemporaryDirectory() as td:
+            out_dir = Path(td) / "out"
+            with patch.object(imagery_mod, "_check_sunpy_env", return_value=env), \
+                 patch.object(imagery_mod, "_try_sunpy_fido_plate", side_effect=fake_stale_fido), \
+                 patch.object(imagery_mod, "_try_helioviewer_jp2_plate", return_value=(None, None, "offline")), \
+                 patch.object(imagery_mod, "download_image", side_effect=fake_dl_fail):
+                acquired, status = imagery_mod.acquire_solar_imagery(
+                    out_dir,
+                    Path(td) / "fits",
+                    network_enabled=True,
+                    enable_sunpy=True,
+                    enable_stereo=False,
+                    reference_time=ref_now,
+                )
+            self.assertEqual(list(out_dir.glob(".*.stale.png")), [])
+
+            sdo_193 = next(it for it in acquired if it["key"] == "sdo_aia_193")
+            self.assertEqual(sdo_193["method"], "sunpy_fido_fits")
+            self.assertEqual(sdo_193["source"], "SunPy Fido / VSO 72h sampled")
+            self.assertTrue(Path(sdo_193["staged_path"]).is_file())
+            self.assertGreater(status["fits_rendered_count"], 0)
+
+    def test_helioviewer_jp2_prefers_rob_swhv_first_for_solo_eui(self) -> None:
+        import requests
+
+        called_urls: list[str] = []
+        good_payload = b"\x00\x00\x00\x0cjP  \r\n\x87\n" + b"\x00" * 4096
+
+        def fake_get(url, params=None, timeout=20):
+            called_urls.append(url)
+            if "swhv.oma.be" in url:
+                return SimpleNamespace(status_code=503, content=b"down")
+            return SimpleNamespace(status_code=200, content=good_payload)
+
+        entry = {"key": "solo_eui_fsi174", "title": "Solar Orbiter / EUI FSI 174 A", "sunpy_kind": "solo_eui"}
+        with tempfile.TemporaryDirectory() as td:
+            dest_png = Path(td) / "out" / "solo_eui_fsi174.png"
+            fits_dir = Path(td) / "fits"
+            with patch.object(requests, "get", side_effect=fake_get), \
+                 patch.object(imagery_mod, "_render_fits_with_sunpy", return_value="2026-12-05T00:00:55+00:00"):
+                obs_iso, src_label, err = imagery_mod._try_helioviewer_jp2_plate(entry, dest_png, fits_dir)
+
+        self.assertIsNone(err)
+        self.assertEqual(obs_iso, "2026-12-05T00:00:55+00:00")
+        self.assertEqual(src_label, "SunPy Map / Helioviewer JP2 (Quicklook)")
+        self.assertEqual(len(called_urls), 2)
+        self.assertIn("swhv.oma.be", called_urls[0])
+        self.assertIn("api.helioviewer.org", called_urls[1])
+
+    def test_crop_solo_eui_map_zooms_to_1_55_rsun(self) -> None:
+        try:
+            from astropy.coordinates import Helioprojective
+            import astropy.units as u
+            import numpy as np
+        except ImportError:
+            self.skipTest("astropy not installed")
+
+        captured: dict[str, object] = {}
+
+        class _FakeEuiMap:
+            rsun_obs = 1131.255788 * u.arcsec
+            coordinate_frame = Helioprojective(observer="earth", obstime="2026-12-05T00:00:55Z")
+            meta = {"RSUN_ARC": 1131.255788}
+            data = np.ones((3072, 3040), dtype=float)
+
+            def submap(self, bottom_left, top_right=None):
+                captured["bl"] = bottom_left
+                captured["tr"] = top_right
+                return SimpleNamespace(data=np.ones((800, 800), dtype=float))
+
+        cropped = imagery_mod._crop_solo_eui_map(_FakeEuiMap(), fov_rsun=1.55)
+        self.assertEqual(cropped.data.shape, (800, 800))
+        expected = 1.55 * 1131.255788
+        self.assertAlmostEqual(float(captured["bl"].Tx.to_value(u.arcsec)), -expected, places=2)
+        self.assertAlmostEqual(float(captured["tr"].Tx.to_value(u.arcsec)), expected, places=2)
+        self.assertAlmostEqual(float(captured["bl"].Ty.to_value(u.arcsec)), -expected, places=2)
+        self.assertAlmostEqual(float(captured["tr"].Ty.to_value(u.arcsec)), expected, places=2)

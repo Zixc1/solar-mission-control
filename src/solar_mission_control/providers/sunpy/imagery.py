@@ -62,12 +62,29 @@ def _build_fast_parfive_downloader(total_s: float = 35.0, connect_s: float = 10.
     except Exception:
         return None
 
+DEFAULT_SUNPY_MAX_AGE_HOURS = 24.0
+_HELIOVIEWER_DEFAULT_JP2_URL = "https://api.helioviewer.org/v2/getJP2Image/"
+_ROB_SWHV_JP2_URL = "https://api.swhv.oma.be/hv_docpage/v2/getJP2Image/"
+_HELIOVIEWER_JP2_URLS: Dict[str, Tuple[str, ...]] = {
+    "solo_eui": (_ROB_SWHV_JP2_URL, _HELIOVIEWER_DEFAULT_JP2_URL),
+    "solo_eui_fsi174": (_ROB_SWHV_JP2_URL, _HELIOVIEWER_DEFAULT_JP2_URL),
+    "solo_eui_fsi304": (_ROB_SWHV_JP2_URL, _HELIOVIEWER_DEFAULT_JP2_URL),
+}
+
 _HELIOVIEWER_SOURCE_IDS: Dict[str, int] = {
     "lasco_c2": 4,
     "lasco_c3": 5,
     "solo_eui_fsi174": 84,
     "solo_eui_fsi304": 85,
 }
+
+
+def _obs_age_hours(obs_iso: Optional[str], ref_dt: datetime) -> Optional[float]:
+    """Return observation age in hours relative to ``ref_dt``, or None if unparseable."""
+    dt = parse_utc_timestamp(obs_iso)
+    if dt is None:
+        return None
+    return (ref_dt - dt).total_seconds() / 3600.0
 
 _IMAGERY_CATALOG: Tuple[Dict[str, Any], ...] = (
     {
@@ -236,8 +253,10 @@ _IMAGERY_CATALOG: Tuple[Dict[str, Any], ...] = (
         "category": "solo",
         "sunpy_kind": "solo_eui",
         "wavelength_nm": 17.4,
-        "soar_product": "EUI-FSI174-IMAGE",
-        "quicklook_urls": [],
+        "soar_product": "eui-fsi174-image",
+        "quicklook_urls": [
+            "https://api.swhv.oma.be/hv_docpage/v2/takeScreenshot/?date=2099-01-01T00:00:00Z&imageScale=4.44&layers=[SOLO,EUI,FSI,174,1,100]&x0=0&y0=0&width=760&height=768&eventLabels=false&display=true",
+        ],
     },
     {
         "key": "solo_eui_fsi304",
@@ -246,8 +265,10 @@ _IMAGERY_CATALOG: Tuple[Dict[str, Any], ...] = (
         "category": "solo",
         "sunpy_kind": "solo_eui",
         "wavelength_nm": 30.4,
-        "soar_product": "EUI-FSI304-IMAGE",
-        "quicklook_urls": [],
+        "soar_product": "eui-fsi304-image",
+        "quicklook_urls": [
+            "https://api.swhv.oma.be/hv_docpage/v2/takeScreenshot/?date=2099-01-01T00:00:00Z&imageScale=4.44&layers=[SOLO,EUI,FSI,304,1,100]&x0=0&y0=0&width=760&height=768&eventLabels=false&display=true",
+        ],
     },
 )
 
@@ -677,6 +698,7 @@ def _download_helioviewer_jp2(
     *,
     query_dt: Optional[datetime] = None,
     timeout_seconds: int = 20,
+    api_url: str = _HELIOVIEWER_DEFAULT_JP2_URL,
 ) -> Tuple[Optional[Path], Optional[str]]:
     """Download the latest Helioviewer JPEG2000 file into ``fits_cache_dir``."""
     import requests
@@ -684,7 +706,7 @@ def _download_helioviewer_jp2(
     iso_z = (query_dt or datetime.now(timezone.utc)).astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     try:
         resp = requests.get(
-            "https://api.helioviewer.org/v2/getJP2Image/",
+            api_url,
             params={"date": iso_z, "sourceId": int(source_id)},
             timeout=timeout_seconds,
         )
@@ -720,26 +742,43 @@ def _try_helioviewer_jp2_plate(
     )
     if source_id is None:
         return None, None, "No Helioviewer sourceId configured"
-    jp2_target = fits_cache_dir / f"{entry['key']}_helioviewer.jp2"
-    jp2_path, dl_err = _download_helioviewer_jp2(
-        source_id,
-        jp2_target,
-        timeout_seconds=timeout_seconds,
+    api_urls = (
+        _HELIOVIEWER_JP2_URLS.get(str(entry.get("key") or ""))
+        or _HELIOVIEWER_JP2_URLS.get(str(entry.get("sunpy_kind") or ""))
+        or (_HELIOVIEWER_DEFAULT_JP2_URL,)
     )
-    if jp2_path is None:
-        return None, None, dl_err or "Helioviewer JP2 download failed"
-    try:
-        obs_iso = _render_fits_with_sunpy(
-            jp2_path,
-            dest_png,
-            entry["title"],
-            entry["sunpy_kind"],
-            badge_label="SunPy Map / Helioviewer JP2",
-            is_jp2=True,
+    jp2_target = fits_cache_dir / f"{entry['key']}_helioviewer.jp2"
+    errs: List[str] = []
+    for api_url in api_urls:
+        jp2_path, dl_err = _download_helioviewer_jp2(
+            source_id,
+            jp2_target,
+            timeout_seconds=timeout_seconds,
+            api_url=api_url,
         )
-    except Exception as exc:
-        return None, None, f"{type(exc).__name__}: {exc}"
-    return obs_iso, "SunPy Map / Helioviewer JP2 (Quicklook)", None
+        if jp2_path is None:
+            errs.append(dl_err or "Helioviewer JP2 download failed")
+            continue
+        is_rob = "swhv.oma.be" in api_url
+        badge = "SunPy Map / ROB SWHV JP2" if is_rob else "SunPy Map / Helioviewer JP2"
+        src_label = (
+            "SunPy Map / ROB SWHV JP2 (Quicklook)"
+            if is_rob
+            else "SunPy Map / Helioviewer JP2 (Quicklook)"
+        )
+        try:
+            obs_iso = _render_fits_with_sunpy(
+                jp2_path,
+                dest_png,
+                entry["title"],
+                entry["sunpy_kind"],
+                badge_label=badge,
+                is_jp2=True,
+            )
+            return obs_iso, src_label, None
+        except Exception as exc:
+            errs.append(f"{type(exc).__name__}: {exc}")
+    return None, None, "; ".join(errs) if errs else "Helioviewer JP2 download failed"
 
 
 @contextlib.contextmanager
@@ -766,6 +805,39 @@ def _quiet_sunpy_map_metadata() -> Iterator[None]:
         mapbase_logger.setLevel(prev_mapbase_lvl)
 
 
+def _crop_solo_eui_map(smap: Any, *, fov_rsun: float = 1.55) -> Any:
+    """Crop wide-field Solar Orbiter EUI FSI maps to ``±fov_rsun`` around disk center."""
+    from astropy.coordinates import SkyCoord
+    import astropy.units as u
+
+    rsun_arcsec: Optional[float] = None
+    try:
+        rsun_obs = getattr(smap, "rsun_obs", None)
+        if rsun_obs is not None:
+            rsun_arcsec = float(rsun_obs.to_value(u.arcsec))
+    except Exception:
+        rsun_arcsec = None
+    if rsun_arcsec is None:
+        meta = getattr(smap, "meta", {}) or {}
+        for k in ("rsun_arc", "RSUN_ARC"):
+            if meta.get(k) is not None:
+                try:
+                    rsun_arcsec = float(meta[k])
+                    break
+                except (TypeError, ValueError):
+                    pass
+    if rsun_arcsec is None or not (100.0 <= rsun_arcsec <= 10000.0):
+        return smap
+    half = float(fov_rsun) * rsun_arcsec * u.arcsec
+    bl = SkyCoord(-half, -half, frame=smap.coordinate_frame)
+    tr = SkyCoord(half, half, frame=smap.coordinate_frame)
+    sub = smap.submap(bl, top_right=tr)
+    data = getattr(sub, "data", None)
+    if data is not None and min(data.shape) >= 64:
+        return sub
+    return smap
+
+
 def _render_fits_with_sunpy(
     fits_path: Path,
     dest_png: Path,
@@ -788,6 +860,13 @@ def _render_fits_with_sunpy(
     if observed.tzinfo is None:
         observed = observed.replace(tzinfo=timezone.utc)
     obs_iso = observed.isoformat()
+
+    if sunpy_kind == "solo_eui":
+        try:
+            with _quiet_sunpy_map_metadata():
+                smap = _crop_solo_eui_map(smap, fov_rsun=1.55)
+        except Exception:
+            pass
 
     cmap = None
     if sunpy_kind == "hmi_mag":
@@ -954,9 +1033,13 @@ def _try_sunpy_fido_plate(
                 selected = None
     elif kind == "solo_eui":
         wl_nm = float(entry.get("wavelength_nm") or 17.4)
-        soar_prod = str(entry.get("soar_product") or "EUI-FSI174-IMAGE")
+        soar_prod = str(entry.get("soar_product") or "eui-fsi174-image").lower()
+        try:
+            import sunpy_soar  # noqa: F401  # type: ignore[import-not-found]
+        except Exception:
+            pass
         if hasattr(a, "soar"):
-            for days, lvl in ((14, 2), (21, 1)):
+            for days, lvl in ((30, 2), (30, 1)):
                 try:
                     res_s = Fido.search(
                         a.Time(end - days * u.day, end),
@@ -974,7 +1057,7 @@ def _try_sunpy_fido_plate(
         if selected is None:
             try:
                 res = Fido.search(
-                    a.Time(end - 14 * u.day, end),
+                    a.Time(end - 30 * u.day, end),
                     a.Instrument("EUI"),
                     a.Wavelength(wl_nm * u.nm),
                     a.Level(2),
@@ -982,9 +1065,17 @@ def _try_sunpy_fido_plate(
                 if _fido_file_count(res):
                     selected = _latest_fido_slice(res)
                     if selected is not None:
-                        source_label = "SunPy Fido / VSO (L2, 14d)"
+                        source_label = "SunPy Fido / VSO (L2, 30d)"
             except Exception:
                 selected = None
+        if selected is not None:
+            latest_dt = _latest_fido_timestamp(selected)
+            if latest_dt is not None:
+                now_dt = datetime.now(timezone.utc)
+                if (now_dt - latest_dt).total_seconds() / 3600.0 > DEFAULT_SUNPY_MAX_AGE_HOURS:
+                    hv_obs, hv_src, _hv_err = _try_helioviewer_jp2_plate(entry, dest_png, fits_cache_dir)
+                    if hv_obs is not None and hv_src is not None:
+                        return hv_obs, hv_src, None
     elif kind in ("lasco_c2", "lasco_c3"):
         det = "C2" if kind == "lasco_c2" else "C3"
         selected, lasco_src = _search_lasco_vso_latest(Fido, a, u, detector=det, end=end)
@@ -1037,6 +1128,8 @@ def acquire_solar_imagery(
     jsoc_email: str = "",
     timeout_seconds: int = 20,
     fido_timeout_seconds: int = 65,
+    max_sunpy_age_hours: float = DEFAULT_SUNPY_MAX_AGE_HOURS,
+    reference_time: Optional[datetime] = None,
 ) -> Tuple[List[Dict[str, Any]], Dict[str, Any]]:
     """Acquire context-only solar disc, coronagraph, aurora & synoptic imagery plates.
 
@@ -1067,6 +1160,7 @@ def acquire_solar_imagery(
     out_dir.mkdir(parents=True, exist_ok=True)
     fits_dir = Path(fits_cache_dir)
 
+    now_ref = (reference_time or datetime.now(timezone.utc)).astimezone(timezone.utc)
     acquired: List[Dict[str, Any]] = []
     use_fido = bool(enable_sunpy and env_info["sunpy_available"] and env_info["fido_available"])
     stereo_sep = estimate_stereo_a_separation_deg()
@@ -1090,13 +1184,16 @@ def acquire_solar_imagery(
         dest_file: Optional[Path] = None
         err_msg: Optional[str] = None
         sunpy_err: Optional[str] = None
+        fallback_reason: Optional[str] = None
         src_dims: Optional[str] = None
         fin_dims: Optional[str] = None
         fill_pct: Optional[float] = None
+        stale_candidate: Optional[Dict[str, Any]] = None
+        stale_backup = out_dir / f".{key}.stale.png"
+        png_target = out_dir / f"{key}.png"
 
         # 1. Try authentic SunPy Fido VSO/JSOC FITS rendering when applicable
         if use_fido and entry["sunpy_kind"] != "quicklook":
-            png_target = out_dir / f"{key}.png"
             if entry["sunpy_kind"] == "aia" and aia_vso_broken:
                 err_msg = f"VSO AIA circuit-breaker active after prior failure ({last_aia_err})"
             else:
@@ -1110,7 +1207,7 @@ def acquire_solar_imagery(
                     )
                 )
                 try:
-                    obs_time, fido_src, fido_err = run_with_hard_timeout(
+                    fido_obs, fido_src, fido_err = run_with_hard_timeout(
                         _try_sunpy_fido_plate,
                         eff_timeout,
                         {**entry, "title": title},
@@ -1129,40 +1226,65 @@ def acquire_solar_imagery(
                                 png_target.unlink(missing_ok=True)
                                 err_msg = "SunPy FITS render produced blank image"
                             else:
-                                plate_ok = True
-                                source_label = fido_src
-                                is_hv_jp2 = "Helioviewer JP2" in fido_src
-                                method = "sunpy_helioviewer_jp2" if is_hv_jp2 else "sunpy_fido_fits"
-                                dest_file = png_target
                                 _crop_science_content(png_target)
                                 post = _image_metrics(png_target)
-                                src_dims = f"{pre['width']} x {pre['height']}" if pre.get("width") else None
-                                fin_dims = f"{post['width']} x {post['height']}" if post.get("width") else src_dims
-                                fill_pct = post.get("science_fill_percent", pre_fill)
-                                if is_hv_jp2:
-                                    status["helioviewer_jp2_count"] += 1
+                                cand_src_dims = f"{pre['width']} x {pre['height']}" if pre.get("width") else None
+                                cand_fin_dims = f"{post['width']} x {post['height']}" if post.get("width") else cand_src_dims
+                                cand_fill = post.get("science_fill_percent", pre_fill)
+                                is_hv_jp2 = ("Helioviewer JP2" in fido_src) or ("SWHV JP2" in fido_src)
+                                fido_age_h = _obs_age_hours(fido_obs, now_ref)
+                                has_hv = (key in _HELIOVIEWER_SOURCE_IDS or entry["sunpy_kind"] in _HELIOVIEWER_SOURCE_IDS) and not is_hv_jp2
+                                has_ql = bool(entry.get("quicklook_urls"))
+                                if fido_age_h is not None and fido_age_h > float(max_sunpy_age_hours) and (has_hv or has_ql):
+                                    png_target.replace(stale_backup)
+                                    stale_candidate = {
+                                        "obs_time": fido_obs,
+                                        "source_label": fido_src,
+                                        "is_hv_jp2": is_hv_jp2,
+                                        "age_h": fido_age_h,
+                                        "src_dims": cand_src_dims,
+                                        "fin_dims": cand_fin_dims,
+                                        "fill_pct": cand_fill,
+                                    }
+                                    err_msg = f"SunPy image stale ({fido_age_h:.1f}h old > {float(max_sunpy_age_hours):.0f}h limit)"
+                                    logger.info("SunPy image for %s is stale (%.1fh old); trying fallback sources", key, fido_age_h)
                                 else:
-                                    status["fits_rendered_count"] += 1
-                                    if key == "sdo_hmi_magnetogram":
-                                        from solar_mission_control.providers.sunpy.hmi_reproject import (
-                                            find_latest_hmi_magnetogram_fits,
-                                        )
+                                    plate_ok = True
+                                    obs_time = fido_obs
+                                    source_label = fido_src
+                                    method = "sunpy_helioviewer_jp2" if is_hv_jp2 else "sunpy_fido_fits"
+                                    dest_file = png_target
+                                    src_dims = cand_src_dims
+                                    fin_dims = cand_fin_dims
+                                    fill_pct = cand_fill
+                                    if is_hv_jp2:
+                                        status["helioviewer_jp2_count"] += 1
+                                    else:
+                                        status["fits_rendered_count"] += 1
+                                        if key == "sdo_hmi_magnetogram":
+                                            from solar_mission_control.providers.sunpy.hmi_reproject import (
+                                                find_latest_hmi_magnetogram_fits,
+                                            )
 
-                                        hmi_fits = find_latest_hmi_magnetogram_fits(fits_dir)
-                                        if hmi_fits is not None:
-                                            status["hmi_magnetogram_fits_path"] = str(hmi_fits)
+                                            hmi_fits = find_latest_hmi_magnetogram_fits(fits_dir)
+                                            if hmi_fits is not None:
+                                                status["hmi_magnetogram_fits_path"] = str(hmi_fits)
                     else:
                         err_msg = fido_err or "Fido returned no output"
                 except concurrent.futures.TimeoutError:
                     err_msg = f"SunPy Fido timed out after {eff_timeout}s"
                 except Exception as exc:
                     err_msg = f"{type(exc).__name__}: {exc}"
-                if not plate_ok and entry["sunpy_kind"] == "aia" and err_msg:
+                if not plate_ok and stale_candidate is None and entry["sunpy_kind"] == "aia" and err_msg:
                     low_err = err_msg.lower()
                     if any(tok in low_err for tok in ("timed out", "timeout", "connect", "fido.fetch")):
                         aia_vso_broken = True
                         last_aia_err = err_msg
-            if not plate_ok and (key in _HELIOVIEWER_SOURCE_IDS or entry["sunpy_kind"] in _HELIOVIEWER_SOURCE_IDS):
+            if (
+                not plate_ok
+                and (stale_candidate is None or not stale_candidate["is_hv_jp2"])
+                and (key in _HELIOVIEWER_SOURCE_IDS or entry["sunpy_kind"] in _HELIOVIEWER_SOURCE_IDS)
+            ):
                 try:
                     hv_obs, hv_src, hv_err = run_with_hard_timeout(
                         _try_helioviewer_jp2_plate,
@@ -1177,18 +1299,40 @@ def acquire_solar_imagery(
                         if pre_fill is not None and float(pre_fill) < 0.5:
                             png_target.unlink(missing_ok=True)
                         else:
-                            plate_ok = True
-                            obs_time = hv_obs
-                            source_label = hv_src
-                            method = "sunpy_helioviewer_jp2"
-                            dest_file = png_target
                             _crop_science_content(png_target)
                             post = _image_metrics(png_target)
-                            src_dims = f"{pre['width']} x {pre['height']}" if pre.get("width") else None
-                            fin_dims = f"{post['width']} x {post['height']}" if post.get("width") else src_dims
-                            fill_pct = post.get("science_fill_percent", pre_fill)
-                            status["helioviewer_jp2_count"] += 1
-                            err_msg = None
+                            cand_src_dims = f"{pre['width']} x {pre['height']}" if pre.get("width") else None
+                            cand_fin_dims = f"{post['width']} x {post['height']}" if post.get("width") else cand_src_dims
+                            cand_fill = post.get("science_fill_percent", pre_fill)
+                            hv_age_h = _obs_age_hours(hv_obs, now_ref)
+                            if hv_age_h is not None and hv_age_h > float(max_sunpy_age_hours) and entry.get("quicklook_urls"):
+                                if stale_candidate is None or (stale_candidate["age_h"] is not None and hv_age_h < stale_candidate["age_h"]):
+                                    png_target.replace(stale_backup)
+                                    stale_candidate = {
+                                        "obs_time": hv_obs,
+                                        "source_label": hv_src,
+                                        "is_hv_jp2": True,
+                                        "age_h": hv_age_h,
+                                        "src_dims": cand_src_dims,
+                                        "fin_dims": cand_fin_dims,
+                                        "fill_pct": cand_fill,
+                                    }
+                                else:
+                                    png_target.unlink(missing_ok=True)
+                                err_msg = f"Helioviewer JP2 image stale ({hv_age_h:.1f}h old > {float(max_sunpy_age_hours):.0f}h limit)"
+                            else:
+                                plate_ok = True
+                                obs_time = hv_obs
+                                source_label = hv_src
+                                method = "sunpy_helioviewer_jp2"
+                                dest_file = png_target
+                                src_dims = cand_src_dims
+                                fin_dims = cand_fin_dims
+                                fill_pct = cand_fill
+                                status["helioviewer_jp2_count"] += 1
+                                if stale_candidate is not None and err_msg:
+                                    fallback_reason = err_msg
+                                err_msg = None
                     elif hv_err:
                         err_msg = f"{err_msg}; Helioviewer JP2: {hv_err}" if err_msg else hv_err
                 except Exception as hv_exc:
@@ -1203,7 +1347,7 @@ def acquire_solar_imagery(
         # 2. Fall back to NASA SDO Direct / official observatory quicklook imagery
         if not plate_ok:
             for url in entry.get("quicklook_urls", []):
-                ext = ".png" if url.lower().split("?")[0].endswith(".png") else ".jpg"
+                ext = ".png" if (url.lower().split("?")[0].endswith(".png") or "takescreenshot" in url.lower()) else ".jpg"
                 img_target = out_dir / f"{key}{ext}"
                 dl = download_image(
                     key,
@@ -1213,8 +1357,18 @@ def acquire_solar_imagery(
                     network_enabled=True,
                 )
                 if dl.ok and dl.path is not None and dl.path.is_file():
+                    dl_age_h = _obs_age_hours(dl.observation_time_utc, now_ref)
+                    if (
+                        stale_candidate is not None
+                        and dl_age_h is not None
+                        and stale_candidate["age_h"] is not None
+                        and dl_age_h > stale_candidate["age_h"]
+                    ):
+                        dl.path.unlink(missing_ok=True)
+                        err_msg = f"Fallback image older than existing SunPy render ({dl_age_h:.1f}h > {stale_candidate['age_h']:.1f}h)"
+                        continue
                     plate_ok = True
-                    obs_time = dl.observation_time_utc or datetime.now(timezone.utc).isoformat()
+                    obs_time = dl.observation_time_utc or now_ref.isoformat()
                     if entry["category"] == "sdo":
                         if sunpy_err or not env_info["sunpy_available"]:
                             source_label = "NASA SDO Direct (SunPy Fallback)"
@@ -1225,6 +1379,9 @@ def acquire_solar_imagery(
                     elif entry["category"] == "lasco":
                         source_label = "SOHO/LASCO Official Quicklook"
                         method = "quicklook_fallback" if entry["sunpy_kind"] != "quicklook" else "quicklook"
+                    elif entry["category"] == "solo":
+                        source_label = "ESA / ROB SWHV Quicklook (SunPy Fallback)"
+                        method = "quicklook_fallback"
                     elif entry["category"] == "stereo":
                         source_label = "STEREO-A Beacon Quicklook"
                         method = "quicklook"
@@ -1250,7 +1407,25 @@ def acquire_solar_imagery(
                     break
                 err_msg = dl.error or err_msg
 
-        fallback_reason = sunpy_err if method == "sdo_direct_fallback" else None
+        if not plate_ok and stale_candidate is not None and stale_backup.is_file():
+            stale_backup.replace(png_target)
+            plate_ok = True
+            obs_time = stale_candidate["obs_time"]
+            source_label = stale_candidate["source_label"]
+            method = "sunpy_helioviewer_jp2" if stale_candidate["is_hv_jp2"] else "sunpy_fido_fits"
+            dest_file = png_target
+            src_dims = stale_candidate["src_dims"]
+            fin_dims = stale_candidate["fin_dims"]
+            fill_pct = stale_candidate["fill_pct"]
+            if stale_candidate["is_hv_jp2"]:
+                status["helioviewer_jp2_count"] += 1
+            else:
+                status["fits_rendered_count"] += 1
+            fallback_reason = f"{err_msg}; fallback sources unavailable" if err_msg else "Fallback sources unavailable"
+        stale_backup.unlink(missing_ok=True)
+
+        if fallback_reason is None and method in ("sdo_direct_fallback", "quicklook_fallback"):
+            fallback_reason = sunpy_err
         if plate_ok and dest_file is not None:
             acquired.append({
                 "key": key,
