@@ -362,7 +362,9 @@ def _render_kpi_ribbon(
         f'<article class="kpi-card {al_cls}">'
         f'<div class="kpi-top"><span>Active Alerts</span><span class="kpi-icon">{_SVG_ICONS["bell"]}</span></div>'
         f'<div class="kpi-val">{total_alerts}</div>'
-        f'<div class="kpi-foot">{flare_cnt} flares &middot; {cme_cnt} CME &middot; {radio_cnt} alerts</div></article>'
+        f'<div class="kpi-foot">{flare_cnt} {"flare" if flare_cnt == 1 else "flares"} &middot; '
+        f'{cme_cnt} {"CME" if cme_cnt == 1 else "CMEs"} &middot; '
+        f'{radio_cnt} {"alert" if radio_cnt == 1 else "alerts"}</div></article>'
     )
 
     kp_fc_pts = extra.get("kp_forecast_points") or []
@@ -1412,10 +1414,25 @@ def render_html_dashboard(
 
     l1_val = snap.get("l1_validation") or {}
     l1_sources = l1_val.get("sources") or {}
+    rec_src = l1_val.get("recommended_source")
+
+    def _l1_role_label(src_name: str, sm: Dict[str, Any]) -> str:
+        if sm.get("active"):
+            has_pl = sm.get("has_plasma")
+            has_mg = sm.get("has_mag")
+            if has_pl is False and has_mg is True:
+                return "ACTIVE (NO PLASMA)"
+            if has_mg is False and has_pl is True:
+                return "ACTIVE (NO MAG)"
+            return "ACTIVE"
+        if rec_src and src_name == rec_src:
+            return "FAILOVER (SELECTED)"
+        return "ELIGIBLE" if sm.get("eligible") else "STALE"
+
     if l1_sources:
         l1_rows = "".join(
             f"<tr><td><strong>{_esc(src)}</strong></td>"
-            f"<td>{'ACTIVE' if sm.get('active') else ('ELIGIBLE' if sm.get('eligible') else 'STALE')}</td>"
+            f"<td>{_esc(_l1_role_label(src, sm))}</td>"
             f"<td>{_esc(format_number(sm.get('median_speed'), '.0f'))} km/s</td>"
             f"<td>{_esc(format_number(sm.get('median_bz'), '+.1f'))} nT</td>"
             f"<td>{_esc(format_number(sm.get('median_bt'), '.1f'))} nT</td>"

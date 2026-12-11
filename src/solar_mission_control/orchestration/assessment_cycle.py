@@ -323,7 +323,13 @@ class AssessmentCycle:
             max_staleness_seconds=self.config.l1_policy.max_staleness_seconds,
             reference_time=now,
         )
-        obs_sw, obs_sel = select_observation_series(cleaned_sw, l1_val, policy=self.config.l1_policy.observation_policy)
+        obs_sw, obs_sel = select_observation_series(
+            cleaned_sw,
+            l1_val,
+            policy=self.config.l1_policy.observation_policy,
+            max_staleness_seconds=self.config.risk.max_solar_wind_age_seconds,
+            reference_time=now,
+        )
         nowcast_sel = select_nowcast_l1_source(l1_val)
         l1_cons = compute_l1_consensus(l1_val)
 
@@ -389,6 +395,7 @@ class AssessmentCycle:
             l1_source_policy={
                 "observation_policy": self.config.l1_policy.observation_policy,
                 "observation_source": obs_sel.selected_source,
+                "observation_selection_reason": obs_sel.selection_reason,
                 "nowcast_policy": self.config.l1_policy.nowcast_policy,
                 "nowcast_source": nowcast_sel.selected_source,
                 "nowcast_selection_reason": nowcast_sel.selection_reason,

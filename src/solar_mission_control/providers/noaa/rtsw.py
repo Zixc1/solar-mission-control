@@ -17,8 +17,14 @@ from solar_mission_control.transport.client import TransportClient
 from solar_mission_control.transport.fetch_result import FetchResult
 
 
+def _assign_channel(rec: Dict[str, object], key: str, value: float) -> None:
+    """Write a channel value without letting a NaN/missing row clobber a finite reading."""
+    if is_finite_number(value) or key not in rec:
+        rec[key] = value
+
+
 def parse_rtsw_payloads(plasma_fetch: FetchResult, mag_fetch: FetchResult) -> ProductResult[List[SolarWindData]]:
-    """Combine RTSW plasma and magnetic field feeds per (timestamp, source) preserving NaNs."""
+    """Combine RTSW plasma and magnetic field feeds per (1-minute bin, source) preserving NaNs."""
     if not plasma_fetch.ok and not mag_fetch.ok:
         return ProductResult.from_transport_failure("noaa", "solar_wind", plasma_fetch, [])
 
@@ -60,10 +66,13 @@ def parse_rtsw_payloads(plasma_fetch: FetchResult, mag_fetch: FetchResult) -> Pr
             invalid += 1
             continue
         src = normalize_l1_source_name(str(get_key(row, "source", default="UNKNOWN")))
-        rec = merged.setdefault((ts, src), {"active": False})
-        rec["speed"] = as_float(get_key(row, "proton_speed", "speed"), MISSING)
-        rec["density"] = as_float(get_key(row, "proton_density", "density"), MISSING)
-        rec["temperature"] = as_float(get_key(row, "proton_temperature", "temperature"), MISSING)
+        bin_ts = ts.replace(second=0, microsecond=0)
+        rec = merged.setdefault((bin_ts, src), {"active": False, "timestamp": ts})
+        if ts > rec["timestamp"]:  # type: ignore[operator]
+            rec["timestamp"] = ts
+        _assign_channel(rec, "speed", as_float(get_key(row, "proton_speed", "speed"), MISSING))
+        _assign_channel(rec, "density", as_float(get_key(row, "proton_density", "density"), MISSING))
+        _assign_channel(rec, "temperature", as_float(get_key(row, "proton_temperature", "temperature"), MISSING))
         rec["active"] = bool(rec["active"]) or as_bool(get_key(row, "active", default=False))
 
     for row in mag_rows:
@@ -72,15 +81,19 @@ def parse_rtsw_payloads(plasma_fetch: FetchResult, mag_fetch: FetchResult) -> Pr
             invalid += 1
             continue
         src = normalize_l1_source_name(str(get_key(row, "source", default="UNKNOWN")))
-        rec = merged.setdefault((ts, src), {"active": False})
-        rec["bx"] = as_float(get_key(row, "bx_gsm", "bx"), MISSING)
-        rec["bz"] = as_float(get_key(row, "bz_gsm", "bz"), MISSING)
-        rec["by"] = as_float(get_key(row, "by_gsm", "by"), MISSING)
-        rec["bt"] = as_float(get_key(row, "bt"), MISSING)
+        bin_ts = ts.replace(second=0, microsecond=0)
+        rec = merged.setdefault((bin_ts, src), {"active": False, "timestamp": ts})
+        if ts > rec["timestamp"]:  # type: ignore[operator]
+            rec["timestamp"] = ts
+        _assign_channel(rec, "bx", as_float(get_key(row, "bx_gsm", "bx"), MISSING))
+        _assign_channel(rec, "bz", as_float(get_key(row, "bz_gsm", "bz"), MISSING))
+        _assign_channel(rec, "by", as_float(get_key(row, "by_gsm", "by"), MISSING))
+        _assign_channel(rec, "bt", as_float(get_key(row, "bt"), MISSING))
         rec["active"] = bool(rec["active"]) or as_bool(get_key(row, "active", default=False))
 
     records: List[SolarWindData] = []
-    for (ts, src), rec in sorted(merged.items(), key=lambda pair: (pair[0][0], pair[0][1])):
+    for (_bin_ts, src), rec in sorted(merged.items(), key=lambda pair: (pair[0][0], pair[0][1])):
+        ts = rec["timestamp"]  # type: ignore[assignment]
         speed = float(rec.get("speed", MISSING))
         density = float(rec.get("density", MISSING))
         temp = float(rec.get("temperature", MISSING))
@@ -108,6 +121,7 @@ def parse_rtsw_payloads(plasma_fetch: FetchResult, mag_fetch: FetchResult) -> Pr
                 payload_hash=plasma_fetch.payload_hash or mag_fetch.payload_hash,
             )
         )
+    records.sort(key=lambda r: (r.timestamp, r.source))
 
     status = ProductStatus.VALID if (records and not warnings) else (ProductStatus.DEGRADED if records else ProductStatus.EMPTY)
     return ProductResult(

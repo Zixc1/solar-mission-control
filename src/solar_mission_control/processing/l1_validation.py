@@ -8,6 +8,7 @@ from statistics import median
 from typing import Any, Dict, List, Optional, Sequence
 
 from solar_mission_control.core.clock import ensure_utc, utcnow
+from solar_mission_control.core.constants import L1_SOURCE_PRIORITY
 from solar_mission_control.domain.telemetry import SolarWindData
 from solar_mission_control.processing.finite_numbers import is_finite_number
 
@@ -23,6 +24,8 @@ class SourceSummary:
     median_speed: Optional[float]
     median_bz: Optional[float]
     median_bt: Optional[float]
+    has_plasma: bool = False
+    has_mag: bool = False
 
     def to_dict(self) -> Dict[str, Any]:
         return asdict(self)
@@ -87,10 +90,22 @@ def validate_l1_fleet(
         speeds = [x.speed for x in items if is_finite_number(x.speed)]
         bzs = [x.bz for x in items if is_finite_number(x.bz)]
         bts = [x.bt for x in items if is_finite_number(x.bt)]
+        fresh_speeds = [
+            x.speed for x in items
+            if is_finite_number(x.speed)
+            and max(0.0, (now - ensure_utc(x.timestamp)).total_seconds()) <= max_staleness_seconds
+        ]
+        fresh_bzs = [
+            x.bz for x in items
+            if is_finite_number(x.bz)
+            and max(0.0, (now - ensure_utc(x.timestamp)).total_seconds()) <= max_staleness_seconds
+        ]
+        has_plasma = bool(fresh_speeds)
+        has_mag = bool(fresh_bzs)
         is_act = any(x.active for x in items)
         if is_act:
             active_source = src
-        eligible = age <= max_staleness_seconds and (bool(speeds) or bool(bzs))
+        eligible = age <= max_staleness_seconds and (has_plasma or has_mag)
         summaries[src] = SourceSummary(
             source=src,
             sample_count=len(items),
@@ -101,6 +116,8 @@ def validate_l1_fleet(
             median_speed=float(median(speeds)) if speeds else None,
             median_bz=float(median(bzs)) if bzs else None,
             median_bt=float(median(bts)) if bts else None,
+            has_plasma=has_plasma,
+            has_mag=has_mag,
         )
 
     eligible_sources = [s for s in summaries.values() if s.eligible]
@@ -134,12 +151,31 @@ def validate_l1_fleet(
             sources=summaries,
         )
 
-    # Prefer active eligible source unless divergent with much older data; else freshest with most samples
+    def _priority_rank(src_name: str) -> int:
+        try:
+            return L1_SOURCE_PRIORITY.index(src_name)
+        except ValueError:
+            return len(L1_SOURCE_PRIORITY)
+
+    complete_sources = [s for s in eligible_sources if s.has_plasma and s.has_mag]
+
+    # Prefer active eligible source when complete and not divergent; else fail over to complete standby
     if active_source and summaries[active_source].eligible and not divergent:
-        rec = active_source
-        reason = "active_source_in_fleet_agreement"
+        act_summary = summaries[active_source]
+        if (act_summary.has_plasma and act_summary.has_mag) or not complete_sources:
+            rec = active_source
+            reason = "active_source_in_fleet_agreement"
+        else:
+            best = sorted(
+                complete_sources,
+                key=lambda s: (0 if s.age_seconds <= 600.0 else 1, _priority_rank(s.source), s.age_seconds, -s.sample_count, s.source),
+            )[0]
+            missing_ch = "mag" if not act_summary.has_mag else "plasma"
+            rec = best.source
+            reason = f"active_source_missing_{missing_ch}_failover"
     else:
-        best = sorted(eligible_sources, key=lambda s: (s.age_seconds, -s.sample_count, s.source))[0]
+        pool = complete_sources if complete_sources else eligible_sources
+        best = sorted(pool, key=lambda s: (s.age_seconds, -s.sample_count, s.source))[0]
         rec = best.source
         reason = "freshest_eligible_during_divergence" if divergent else "freshest_eligible"
 
