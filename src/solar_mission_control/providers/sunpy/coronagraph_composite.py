@@ -13,7 +13,6 @@ from pathlib import Path
 from typing import Any, Dict, Optional
 
 import numpy as np
-from PIL import Image, ImageDraw
 
 from solar_mission_control.transport.image_download import download_image
 
@@ -71,6 +70,10 @@ def build_lasco_c2_c3_composite_plate(
 ) -> Optional[Dict[str, Any]]:
     """Merge LASCO C2 (2-6 Rs) and C3 (3.7-30 Rs) into one NRGF-enhanced 768x768 composite plate."""
     if not (c2_path.is_file() and c3_path.is_file()):
+        return None
+    try:
+        from PIL import Image, ImageDraw  # type: ignore[import-not-found]
+    except ImportError:
         return None
     try:
         output_dir.mkdir(parents=True, exist_ok=True)
@@ -148,6 +151,10 @@ def acquire_lasco_c2_running_diff_plate(
 ) -> Optional[Dict[str, Any]]:
     """Fetch latest & prior LASCO C2 frames from SWPC animation index and render a running-difference PNG."""
     if not network_enabled:
+        return None
+    try:
+        from PIL import Image, ImageDraw  # type: ignore[import-not-found]
+    except ImportError:
         return None
     try:
         req = urllib.request.Request(_LASCO_C2_ANIM_JSON, headers={"User-Agent": "solar-mission-control/6.2"})

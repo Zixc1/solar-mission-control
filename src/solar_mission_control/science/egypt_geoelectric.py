@@ -12,7 +12,6 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
-from PIL import Image, ImageDraw
 
 from solar_mission_control.providers.intermagnet.hapi import fetch_regional_magnetometer
 
@@ -248,6 +247,10 @@ def render_egypt_geoelectric_plate(
     output_dir: Path,
 ) -> Optional[Dict[str, Any]]:
     """Render a 768x720 dark-ops Egypt 1-min 1D MT screening map PNG."""
+    try:
+        from PIL import Image, ImageDraw  # type: ignore[import-not-found]
+    except ImportError:
+        return None
     if not assessment or not assessment.get("available"):
         return None
     provs = assessment.get("provinces") or {}
