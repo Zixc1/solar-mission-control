@@ -33,6 +33,7 @@ from solar_mission_control.providers.sunpy import (
     query_hek_summary,
 )
 from solar_mission_control.providers.sunpy.imagery import run_with_hard_timeout
+from solar_mission_control.science.egypt_geoelectric import acquire_egypt_geoelectric_plate
 from solar_mission_control.storage.database import Database
 from solar_mission_control.storage.event_repository import EventRepository
 from solar_mission_control.storage.observation_versions import ObservationVersionRepository
@@ -217,6 +218,19 @@ class AcquisitionCycle:
                     plates.append(diff_plate)
             except Exception:
                 pass
+            try:
+                eg_plate, eg_meta = run_with_hard_timeout(
+                    acquire_egypt_geoelectric_plate,
+                    25,
+                    img_out_dir,
+                    timeout_seconds=min(12, int(self.config.general.network_timeout_seconds)),
+                    network_enabled=self.network_enabled,
+                )
+                ctx["egypt_geoelectric"] = eg_meta
+                if eg_plate is not None:
+                    plates.append(eg_plate)
+            except Exception as exc:
+                ctx["egypt_geoelectric"] = {"available": False, "context_only": True, "excluded_from_risk": True, "error": type(exc).__name__}
 
             if self.config.acquisition.enable_lyra:
                 lyra_item = fetch_lyra_level4_png(

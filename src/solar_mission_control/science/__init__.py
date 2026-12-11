@@ -11,6 +11,14 @@ from solar_mission_control.science.coupling import (
     imf_clock_angle,
     newell_coupling,
 )
+from solar_mission_control.science.egypt_geoelectric import (
+    EGYPT_CONDUCTIVITY_PROVINCES,
+    acquire_egypt_geoelectric_plate,
+    assess_egypt_geoelectric,
+    compute_1d_geoelectric_timeseries,
+    render_egypt_geoelectric_plate,
+    wait_1d_impedance,
+)
 from solar_mission_control.science.historical_analogs import (
     find_nearest_storm_analog,
     find_storm_analogs,
@@ -33,8 +41,11 @@ from solar_mission_control.science.shock_analysis import ShockDetection, detect_
 __all__ = [
     "AuroralScreening",
     "CMEGeometryScreening",
+    "EGYPT_CONDUCTIVITY_PROVINCES",
     "MagnetopauseResult",
     "ShockDetection",
+    "acquire_egypt_geoelectric_plate",
+    "assess_egypt_geoelectric",
     "build_active_region_disc_data",
     "build_forecast_vs_observed_audit",
     "build_operational_read",
@@ -44,6 +55,7 @@ __all__ = [
     "propagate_l1_to_earth",
     "summarize_geo_electrons",
     "summarize_quiet_day_context",
+    "compute_1d_geoelectric_timeseries",
     "compute_magnetosphere_coupling",
     "dawn_dusk_electric_field_mv_m",
     "dbm_radius_au",
@@ -58,7 +70,9 @@ __all__ = [
     "load_historical_storms",
     "magnetic_coplanarity",
     "newell_coupling",
+    "render_egypt_geoelectric_plate",
     "run_huxt_solar_wind",
     "screen_cme_geometry",
     "shue_magnetopause_standoff",
+    "wait_1d_impedance",
 ]

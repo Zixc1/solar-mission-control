@@ -1182,7 +1182,7 @@ def _render_imagery_section(
             ("174 A", "solo_eui_fsi174"), ("304 A", "solo_eui_fsi304"),
         ]),
         ("Aurora & Terrestrial Impacts", [
-            ("OVATION N", "ovation_north"), ("OVATION S", "ovation_south"), ("Geoelectric", "geoelectric_us"), ("D-RAP HF", "drap_hf"),
+            ("OVATION N", "ovation_north"), ("OVATION S", "ovation_south"), ("Geoelectric", "geoelectric_us"), ("Egypt GIC", "geoelectric_egypt"), ("D-RAP HF", "drap_hf"),
         ]),
     ]
     deck_cards: List[str] = []
@@ -1468,6 +1468,22 @@ def render_html_dashboard(
         geo_el_val = "Unavailable"
         geo_el_meta = "GOES >=2 MeV electron feed unavailable (context-only)."
 
+    eg_ctx = sci_ctx.get("egypt_geoelectric") or {}
+    if eg_ctx.get("available"):
+        eg_provs = eg_ctx.get("provinces") or {}
+        eg_sh = format_number((eg_provs.get("arabian_nubian_shield") or {}).get("latest_e_mv_km"), ".2f")
+        eg_nv = format_number((eg_provs.get("nile_valley_upper") or {}).get("latest_e_mv_km"), ".2f")
+        eg_nd = format_number((eg_provs.get("nile_delta") or {}).get("latest_e_mv_km"), ".2f")
+        eg_val = f"{eg_sh} mV/km"
+        eg_meta = (
+            f"500kV Valley: {eg_nv} | Delta: {eg_nd} mV/km | "
+            f"|dB/dt|: {format_number(eg_ctx.get('db_dt_latest_nt_per_min'), '.2f')} nT/min | "
+            f"Mag: {eg_ctx.get('station_code', '?')}"
+        )
+    else:
+        eg_val = "Unavailable"
+        eg_meta = str(eg_ctx.get("reason") or eg_ctx.get("error") or "Awaiting INTERMAGNET regional magnetometer.")
+
     diag_html = (
         f'<div class="card"><h3>Magnetopause Standoff (Shue 1998)</h3>'
         f'<div class="card-value">{_esc(format_number(mp.get("standoff_re"), ".2f"))} R_E</div>'
@@ -1510,6 +1526,10 @@ def render_html_dashboard(
         f'<div class="card-value">{_esc(geo_el_val)}</div>'
         f'<p class="muted">{_esc(geo_el_meta)}</p>'
         f'<p class="muted">NOAA SWPC ALTEF3 threshold (&ge;1,000 pfu) &middot; satellite internal-charging context only</p></div>'
+        f'<div class="card"><h3>Egypt Geoelectric Field (1D MT Screening)</h3>'
+        f'<div class="card-value">{_esc(eg_val)}</div>'
+        f'<p class="muted">{_esc(eg_meta)}</p>'
+        f'<p class="muted">1D layered Wait (1954) MT screening &middot; regional INTERMAGNET proxy &middot; excluded from risk weights</p></div>'
         f'<div class="card"><h3>Science &amp; Open-Source Credits</h3>'
         f'<p><strong>CME-Forge</strong> (<a href="https://github.com/talwindersinghphd/CME-Forge" target="_blank" rel="noopener noreferrer">Talwinder Singh, MIT &copy; 2026</a>)</p>'
         f'<p class="muted">Inspired our DBM uncertainty envelope, N-S meridional slice, and merged LASCO C2+C3 NRGF plate. Upstream: Johan von Forstner (<code>gcs_python</code>), NOAA SWPC PyCAT, Morgan et al. (2006) NRGF.</p>'
