@@ -191,10 +191,17 @@ window.SMCCharts = {
         c.moveTo(ex, P.t);
         c.lineTo(ex, H - P.b);
         c.stroke();
-        c.fillStyle = "#f59e0b";
+        const eLbl = "Earth (~" + Math.round(leadTimeMin) + "m " + l1Source + ")";
+        const isRight = ex > P.l + w * 0.72;
         c.font = "700 10px ui-monospace, monospace";
-        c.textAlign = ex > P.l + w * 0.72 ? "right" : "left";
-        c.fillText("Earth (~" + Math.round(leadTimeMin) + "m " + l1Source + ")", ex + (ex > P.l + w * 0.72 ? -5 : 5), P.t + 24);
+        const tw = Math.ceil(c.measureText(eLbl).width);
+        const tx = ex + (isRight ? -5 : 5);
+        const pillX = isRight ? tx - tw - 4 : tx - 4;
+        c.fillStyle = dark ? "rgba(8, 13, 22, 0.86)" : "rgba(255, 255, 255, 0.88)";
+        c.fillRect(pillX, P.t + 14, tw + 8, 14);
+        c.fillStyle = "#f59e0b";
+        c.textAlign = isRight ? "right" : "left";
+        c.fillText(eLbl, tx, P.t + 24);
         c.restore();
       }
     }

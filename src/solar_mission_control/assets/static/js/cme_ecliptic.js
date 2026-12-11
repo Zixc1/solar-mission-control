@@ -70,6 +70,23 @@
     return "rgba(56, 189, 248, 0.35)";
   }
 
+  function drawLabelPill(ctx, text, x, y, align, textColor) {
+    ctx.save();
+    ctx.font = "10px ui-monospace, monospace";
+    const tw = Math.ceil(ctx.measureText(text).width);
+    const padX = 4;
+    const boxW = tw + padX * 2;
+    let boxX = x - padX;
+    if (align === "right") boxX = x - tw - padX;
+    else if (align === "center") boxX = x - boxW / 2;
+    ctx.fillStyle = "rgba(5, 11, 20, 0.84)";
+    ctx.fillRect(boxX, y - 10, boxW, 13);
+    ctx.fillStyle = textColor;
+    ctx.textAlign = align || "left";
+    ctx.fillText(text, x, y);
+    ctx.restore();
+  }
+
   function traceConePath(ctx, cx, cy, rPx, centerAngRad, halfRad, gcsMode) {
     ctx.beginPath();
     ctx.moveTo(cx, cy);
@@ -181,6 +198,7 @@
     let activeCount = 0;
     let earthHitCount = 0;
     const activeList = [];
+    const placedLabels = [];
     cmes.forEach(function (cme) {
       const t0Ms = Date.parse(cme.start_time || "");
       if (!Number.isFinite(t0Ms)) return;
@@ -235,11 +253,22 @@
       ctx.stroke();
 
       const lx = cx + (rAU * scalePx + 8) * Math.cos(lonRad);
-      const ly = cy - (rAU * scalePx + 8) * Math.sin(lonRad);
-      ctx.fillStyle = isEarth ? "#fde68a" : "#bae6fd";
-      ctx.font = "10px ui-monospace, monospace";
-      ctx.textAlign = Math.cos(lonRad) >= 0 ? "left" : "right";
-      ctx.fillText(Math.round(v0) + " km/s", lx, ly + 3);
+      let ly = cy - (rAU * scalePx + 8) * Math.sin(lonRad) + 3;
+      const lAlign = Math.cos(lonRad) >= 0 ? "left" : "right";
+      // Nudge vertically if colliding with Earth label or previously placed CME labels
+      const exPos = cx + 1.0 * scalePx;
+      if (Math.abs(lx - exPos) < 62 && Math.abs(ly - (cy + 18)) < 16) {
+        ly = ly <= cy ? cy - 16 : cy + 32;
+      }
+      for (let attempt = 0; attempt < 4; attempt++) {
+        const hit = placedLabels.some(function (pt) {
+          return Math.abs(pt.x - lx) < 54 && Math.abs(pt.y - ly) < 13;
+        });
+        if (!hit) break;
+        ly += attempt % 2 === 0 ? -14 : 14;
+      }
+      placedLabels.push({ x: lx, y: ly });
+      drawLabelPill(ctx, Math.round(v0) + " km/s", lx, ly, lAlign, isEarth ? "#fde68a" : "#bae6fd");
     });
 
     // Sun & Earth & STEREO-A
@@ -269,10 +298,7 @@
     ctx.beginPath();
     ctx.arc(ex, ey, 6, 0, Math.PI * 2);
     ctx.fill();
-    ctx.fillStyle = "#f8fafc";
-    ctx.font = "bold 11px ui-monospace, monospace";
-    ctx.textAlign = "left";
-    ctx.fillText("Earth", ex + 10, ey + 4);
+    drawLabelPill(ctx, "Earth", ex, ey + 18, "center", "#f8fafc");
 
     const stRad = (stereoLonDeg * Math.PI) / 180;
     const sx = cx + 0.96 * scalePx * Math.cos(stRad);
@@ -314,7 +340,12 @@
       ctx.stroke();
       ctx.setLineDash([]);
 
-      // 1 AU vertical arc
+      // 1 AU vertical arc + CMEs clipped inside meridional plot bounds so headers stay clean
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(eclW + 2, 28, cssW - eclW - 4, cssH - 50);
+      ctx.clip();
+
       ctx.strokeStyle = "rgba(56, 189, 248, 0.32)";
       ctx.beginPath();
       ctx.arc(mSunX, mSunY, 1.0 * mScale, -Math.PI * 0.42, Math.PI * 0.42);
@@ -341,12 +372,14 @@
       ctx.beginPath();
       ctx.arc(mSunX + 1.0 * mScale, mSunY, 5, 0, Math.PI * 2);
       ctx.fill();
-      ctx.fillStyle = "#f8fafc";
-      ctx.font = "10px ui-monospace, monospace";
-      ctx.fillText("Earth (0°)", mSunX + 1.0 * mScale - 24, mSunY + 16);
+      drawLabelPill(ctx, "Earth (0°)", mSunX + 1.0 * mScale, mSunY + 16, "center", "#f8fafc");
+      ctx.restore();
+
       ctx.fillStyle = "#94a3b8";
+      ctx.font = "10px ui-monospace, monospace";
+      ctx.textAlign = "left";
       ctx.fillText("N (+Lat)", mX0 + 6, 36);
-      ctx.fillText("S (-Lat)", mX0 + 6, cssH - 14);
+      ctx.fillText("S (-Lat)", mX0 + 6, cssH - 12);
     }
 
     // Legend box (top-left of ecliptic)

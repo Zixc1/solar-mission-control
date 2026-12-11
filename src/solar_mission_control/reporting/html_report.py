@@ -1126,6 +1126,8 @@ def _render_imagery_section(
     snap: Dict[str, Any],
     imagery_plates: Sequence[PlateRecord],
     unavailable_plates: Sequence[Dict[str, Any]],
+    *,
+    asset_prefix: str = "",
 ) -> str:
     sci = snap.get("science_context") or {}
     sunpy_info = sci.get("sunpy") or {}
@@ -1192,7 +1194,7 @@ def _render_imagery_section(
         tab_btns = "".join(
             f'<button type="button" class="deck-tab-btn{" active" if idx == 0 else ""}" '
             f'data-deck-target="{_esc(p.key)}" '
-            f'data-src="{_esc(p.relative_path)}" '
+            f'data-src="{_esc(asset_prefix + p.relative_path)}" '
             f'data-title="{_esc(p.title)}" '
             f'data-meta="Obs: {_esc(p.observation_time_utc or "N/A")} | Source: {_esc(p.source or "Observatory")}" '
             f'data-caption="{_esc(p.caption or "")}" '
@@ -1202,13 +1204,13 @@ def _render_imagery_section(
         deck_cards.append(
             f'<article class="card deck-card">'
             f'<div class="deck-card-head"><h3>{_esc(grp_title)}</h3><div class="deck-tabs">{tab_btns}</div></div>'
-            f'<div class="deck-img-wrap"><img class="deck-img" src="{_esc(first_p.relative_path)}" alt="{_esc(first_p.title)}" loading="lazy"></div>'
+            f'<div class="deck-img-wrap"><img class="deck-img" src="{_esc(asset_prefix + first_p.relative_path)}" alt="{_esc(first_p.title)}" loading="lazy"></div>'
             f'<div class="deck-foot">'
             f'<strong class="deck-title">{_esc(first_p.title)}</strong>'
             f'<div class="muted deck-meta">Obs: {_esc(first_p.observation_time_utc or "N/A")} | Source: {_esc(first_p.source or "Observatory")}</div>'
             f'<p class="muted deck-caption">{_esc(first_p.caption or "")}</p>'
             f'<button type="button" class="btn-pill open-image deck-open-btn" '
-            f'data-src="{_esc(first_p.relative_path)}" data-title="{_esc(first_p.title)}" '
+            f'data-src="{_esc(asset_prefix + first_p.relative_path)}" data-title="{_esc(first_p.title)}" '
             f'data-meta="Obs: {_esc(first_p.observation_time_utc or "N/A")} | Source: {_esc(first_p.source or "Observatory")}">Enlarge</button>'
             f'</div></article>'
         )
@@ -1649,7 +1651,7 @@ def render_html_dashboard(
 
     events_html = _render_events_section(snap, diag)
     all_unavail = list(unavailable_plates or diag.get("unavailable_plates") or [])
-    imagery_html = _render_imagery_section(snap, imagery_plates, all_unavail)
+    imagery_html = _render_imagery_section(snap, imagery_plates, all_unavail, asset_prefix=asset_prefix)
 
     spark = extra.get("l1_sparkline") or {"labels": [], "speed": [], "bz": []}
     static_telemetry_json = json.dumps(spark, ensure_ascii=False).replace("<", "\\u003c")

@@ -766,10 +766,16 @@
               c.moveTo(ex, firstBox.y);
               c.lineTo(ex, lastBox.y + lastBox.h);
               c.stroke();
-              c.fillStyle = "#f59e0b";
+              const eLbl = "Earth (~" + Math.round(leadMin) + "m)";
+              const isRight = ex > firstBox.x + firstBox.w * 0.78;
               c.font = "700 10px ui-monospace, monospace";
-              c.textAlign = ex > firstBox.x + firstBox.w * 0.78 ? "right" : "left";
-              c.fillText("Earth (~" + Math.round(leadMin) + "m)", ex + (ex > firstBox.x + firstBox.w * 0.78 ? -4 : 4), firstBox.y + 13);
+              const tw = Math.ceil(c.measureText(eLbl).width);
+              const tx = ex + (isRight ? -4 : 4);
+              c.fillStyle = T.plotBg === "#f8fafc" ? "rgba(255, 255, 255, 0.88)" : "rgba(8, 10, 15, 0.86)";
+              c.fillRect(isRight ? tx - tw - 4 : tx - 4, firstBox.y + 3, tw + 8, 14);
+              c.fillStyle = "#f59e0b";
+              c.textAlign = isRight ? "right" : "left";
+              c.fillText(eLbl, tx, firstBox.y + 13);
               c.restore();
             }
           }
