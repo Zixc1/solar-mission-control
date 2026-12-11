@@ -19,7 +19,8 @@ window.SMCDownloads = {
       let msg = "";
       let cls = "";
       if (mins < 30) {
-        msg = "Fresh snapshot, generated " + Math.round(mins) + " minutes ago (auto-publishes every 15 min).";
+        const mRound = Math.round(mins);
+        msg = "Fresh snapshot, generated " + mRound + (mRound === 1 ? " minute" : " minutes") + " ago (static build auto-published ~every 15 min via GitHub Actions).";
       } else if (mins < 360) {
         msg = "Static snapshot generated " + (mins / 60).toFixed(1) + " hours ago — click Force Refresh to check for newer telemetry.";
         cls = "aging";
@@ -97,6 +98,9 @@ window.SMCDownloads = {
   const headerDl = document.getElementById("download-report-open");
   if (headerDl) {
     headerDl.addEventListener("click", function () {
+      if (typeof window.SMCSelectTab === "function") {
+        window.SMCSelectTab("diagnostics");
+      }
       const sec = document.getElementById("report-download");
       if (sec) sec.scrollIntoView({ behavior: "smooth" });
       const emailIn = document.getElementById("download-email");

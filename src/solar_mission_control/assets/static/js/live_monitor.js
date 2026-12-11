@@ -223,6 +223,29 @@
         checkStaticUpdate();
       }
     });
+    // Immediate background check against no-store JSON to bypass 10m GitHub Pages CDN HTML cache
+    window.setTimeout(function () {
+      fetch("./data/dashboard.json?t=" + Date.now(), { cache: "no-store" })
+        .then(function (r) { return r.ok ? r.json() : null; })
+        .then(function (d) {
+          if (!d) return;
+          const hasNewGen = !!(d.generated_at && d.generated_at !== initialGeneratedIso);
+          const hasNewRun = !!(d.run_id && initialRunId && d.run_id !== initialRunId);
+          if (hasNewGen || hasNewRun) {
+            const ver = d.generated_at || d.run_id || "";
+            const bustKey = "smc-autobust:" + ver;
+            let alreadyBusted = false;
+            try { alreadyBusted = window.sessionStorage.getItem(bustKey) === "1"; } catch (_) {}
+            if (!alreadyBusted) {
+              try { window.sessionStorage.setItem(bustKey, "1"); } catch (_) {}
+              cacheBustReload(ver);
+            } else {
+              applyLiveSnapshot(d);
+            }
+          }
+        })
+        .catch(function () {});
+    }, 1200);
     window.setInterval(checkStaticUpdate, 60000);
   } else {
     window.addEventListener("smc-snapshot-published", function () {
@@ -231,5 +254,63 @@
         .then(function (d) { if (d) applyLiveSnapshot(d); })
         .catch(function () {});
     });
+  }
+
+  // 6. Clean View Tabs + Section Deep-Linking
+  const tabBtns = document.querySelectorAll(".view-tab-btn[data-tab]");
+  const viewGroups = document.querySelectorAll("[data-view-group]");
+
+  function selectTab(tabName) {
+    const active = tabName || "overview";
+    viewGroups.forEach(function (el) {
+      const grp = el.dataset.viewGroup || "overview";
+      const show = active === "all" || grp === active;
+      el.classList.toggle("tab-hidden", !show);
+    });
+    tabBtns.forEach(function (btn) {
+      const match = (btn.dataset.tab || "") === active;
+      btn.classList.toggle("active", match);
+      btn.setAttribute("aria-selected", match ? "true" : "false");
+    });
+    window.dispatchEvent(new CustomEvent("smc-layout-changed", { detail: { tab: active } }));
+    window.dispatchEvent(new Event("resize"));
+  }
+  window.SMCSelectTab = selectTab;
+
+  if (tabBtns.length && viewGroups.length) {
+    tabBtns.forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        selectTab(btn.dataset.tab || "overview");
+      });
+    });
+    document.querySelectorAll("[data-switch-tab]").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        const tgt = btn.dataset.switchTab || "overview";
+        selectTab(tgt);
+        window.scrollTo({ top: 0, behavior: "smooth" });
+      });
+    });
+    document.addEventListener("click", function (ev) {
+      const link = ev.target && ev.target.closest ? ev.target.closest('a[href^="#"]') : null;
+      if (!link) return;
+      const hash = link.getAttribute("href");
+      if (!hash || hash === "#") return;
+      const targetEl = document.querySelector(hash);
+      if (!targetEl) return;
+      const grpEl = targetEl.closest ? targetEl.closest("[data-view-group]") : null;
+      if (grpEl && grpEl.dataset && grpEl.dataset.viewGroup) {
+        selectTab(grpEl.dataset.viewGroup);
+      }
+    });
+
+    const initHash = window.location.hash || "";
+    const initTarget = initHash && initHash.length > 1 ? document.querySelector(initHash) : null;
+    const initGroupEl = initTarget && initTarget.closest ? initTarget.closest("[data-view-group]") : null;
+    if (initGroupEl && initGroupEl.dataset && initGroupEl.dataset.viewGroup) {
+      selectTab(initGroupEl.dataset.viewGroup);
+      window.setTimeout(function () { initTarget.scrollIntoView(); }, 60);
+    } else {
+      selectTab("overview");
+    }
   }
 })();

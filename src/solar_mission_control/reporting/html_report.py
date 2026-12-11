@@ -216,12 +216,65 @@ def _render_plate_card(p: PlateRecord, idx: int = 1, *, has_interactive: bool = 
     )
 
 
+def _filter_active_feed_items(
+    diag: Dict[str, Any],
+    evs: Dict[str, Any],
+    incidents: Sequence[AlertIncident],
+    ref_dt: datetime,
+) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]], List[Dict[str, Any]], List[Dict[str, Any]], List[AlertIncident]]:
+    """Return active/recent feed items using the exact 10h lookback and SWPC dedup rules."""
+    raw = evs.get("events") or {}
+    extra = diag.get("conditions_extra") or {}
+    swpc_alerts = extra.get("swpc_alerts") or {}
+    active_arrival_ids = {
+        str(c.get("activity_id") or "").strip()
+        for c in (diag.get("cme_arrivals") or ())
+        if isinstance(c, dict)
+        and c.get("activity_id")
+        and not (is_finite_number(c.get("hours_until_arrival")) and float(c["hours_until_arrival"]) < -EVENT_PASSED_CUTOFF_HOURS)
+    }
+
+    flares = [
+        f for f in (raw.get("flares") or ())
+        if isinstance(f, dict) and _is_within_passed_window(f.get("end_time") or f.get("peak_time") or f.get("begin_time"), ref_dt)
+    ]
+    cmes = [
+        c for c in (raw.get("cmes") or ())
+        if isinstance(c, dict) and (
+            _is_within_passed_window(c.get("start_time"), ref_dt)
+            or (bool(c.get("is_earth_directed")) and str(c.get("activity_id") or "").strip() in active_arrival_ids)
+        )
+    ]
+
+    def _rbe_ts(r: Dict[str, Any]) -> Any:
+        return r.get("event_time") or r.get("eventTime") or r.get("start_time")
+
+    rbe_list = [
+        r for r in (raw.get("rbe") or ())
+        if isinstance(r, dict) and _is_within_passed_window(_rbe_ts(r), ref_dt)
+    ]
+    swpc_combined = [
+        item for item in (swpc_alerts.get("active") or [])
+        if isinstance(item, dict) and _is_active_swpc_bulletin(item, ref_dt)
+    ]
+    seen_swpc = set()
+    swpc_dedup: List[Dict[str, Any]] = []
+    for item in swpc_combined:
+        sig = f"{item.get('issue_datetime')}|{item.get('message', '')[:45]}"
+        if sig not in seen_swpc:
+            seen_swpc.add(sig)
+            swpc_dedup.append(item)
+    return flares, cmes, rbe_list, swpc_dedup, list(incidents)
+
+
 def _render_kpi_ribbon(
     snap: Dict[str, Any],
     diag: Dict[str, Any],
     evs: Dict[str, Any],
     fc: Dict[str, Any],
     incidents: Sequence[AlertIncident],
+    *,
+    ref_dt: Optional[datetime] = None,
 ) -> Tuple[str, str]:
     conds = snap.get("conditions") or {}
     meas = conds.get("measurements") or {}
@@ -269,14 +322,15 @@ def _render_kpi_ribbon(
     bz_foot = f"{sw_ts} · Bz {format_number(bz_val, '+.1f')} nT" if is_finite_number(bz_val) else sw_ts
     sw_cls = "kpi-alert" if is_finite_number(sp_val) and float(sp_val) >= 700 else ("kpi-amber" if is_finite_number(sp_val) and float(sp_val) >= 500 else "kpi-neutral")
 
-    # 6. Active Alerts
-    swpc_alerts = extra.get("swpc_alerts") or {}
-    swpc_cnt = int(swpc_alerts.get("active_count") or 0)
-    flare_cnt = int(evs.get("flare_count") or 0)
-    cme_cnt = int(evs.get("cme_count") or 0)
-    total_alerts = swpc_cnt + len(incidents) + (1 if cme_cnt > 0 else 0) + (2 if flare_cnt > 0 else 0)
-    if total_alerts == 0 and (flare_cnt or cme_cnt):
-        total_alerts = flare_cnt + cme_cnt
+    # 6. Active Alerts (exact 1:1 match with Alerts & Event Feed)
+    now_ref = ref_dt or parse_utc_timestamp(snap.get("generated_at")) or utcnow()
+    active_flares, active_cmes, active_rbe, active_swpc, active_inc = _filter_active_feed_items(
+        diag, evs, incidents, now_ref
+    )
+    flare_cnt = len(active_flares)
+    cme_cnt = len(active_cmes)
+    radio_cnt = len(active_swpc) + len(active_rbe)
+    total_alerts = flare_cnt + radio_cnt + cme_cnt + len(active_inc)
     al_cls = "kpi-amber" if total_alerts > 0 else "kpi-neutral"
 
     cards_html = (
@@ -308,7 +362,7 @@ def _render_kpi_ribbon(
         f'<article class="kpi-card {al_cls}">'
         f'<div class="kpi-top"><span>Active Alerts</span><span class="kpi-icon">{_SVG_ICONS["bell"]}</span></div>'
         f'<div class="kpi-val">{total_alerts}</div>'
-        f'<div class="kpi-foot">{flare_cnt} flares &middot; {cme_cnt} CME</div></article>'
+        f'<div class="kpi-foot">{flare_cnt} flares &middot; {cme_cnt} CME &middot; {radio_cnt} alerts</div></article>'
     )
 
     kp_fc_pts = extra.get("kp_forecast_points") or []
@@ -378,6 +432,8 @@ def _render_live_risk_monitor_body(
     snap: Dict[str, Any],
     diag: Dict[str, Any],
     risk_class: str,
+    *,
+    static_mode: bool = False,
 ) -> str:
     extra = diag.get("conditions_extra") or {}
     risk_raw = snap.get("risk") or {}
@@ -406,7 +462,7 @@ def _render_live_risk_monitor_body(
         has_sc = is_finite_number(sc)
         pct = max(0, min(100, round(float(sc)))) if has_sc else 0
         txt = f"{float(sc):.0f}" if has_sc else "N/A"
-        dist_vals.append((label, max(2.0, float(sc) * weight) if has_sc else 1.0, seg_cls))
+        dist_vals.append((label, float(sc) * weight if has_sc else 0.0, seg_cls))
         if not has_sc:
             raw_st = str(c.get("status") or "UNAVAILABLE").upper()
             if raw_st == "STALE":
@@ -439,15 +495,31 @@ def _render_live_risk_monitor_body(
             f'</div>'
         )
 
-    tot_w = sum(v for _, v, _ in dist_vals) or 1.0
-    dist_segs = "".join(
-        f'<div class="dist-seg {seg_cls}" style="width:{round((v / tot_w) * 100, 1)}%" title="{_esc(lbl)}"></div>'
-        for lbl, v, seg_cls in dist_vals
-    )
-    dist_legend = "".join(
-        f'<span><i class="dist-dot {seg_cls}"></i>{_esc(lbl.title())} {round((v / tot_w) * 100)}%</span>'
-        for lbl, v, seg_cls in dist_vals
-    )
+    tot_w = sum(v for _, v, _ in dist_vals)
+    if tot_w > 0.0:
+        exact_pcts = [(v / tot_w) * 100.0 for _, v, _ in dist_vals]
+        rounded_pcts = [round(p) for p in exact_pcts]
+        diff = 100 - sum(rounded_pcts)
+        if diff != 0:
+            max_i = max(range(len(exact_pcts)), key=lambda i: exact_pcts[i])
+            rounded_pcts[max_i] = max(0, rounded_pcts[max_i] + diff)
+        dist_segs = "".join(
+            f'<div class="dist-seg {seg_cls}" style="width:{round(exact_pcts[i], 1)}%" title="{_esc(lbl)} ({rounded_pcts[i]}%)"></div>'
+            for i, (lbl, _v, seg_cls) in enumerate(dist_vals)
+        )
+        dist_legend = "".join(
+            f'<span><i class="dist-dot {seg_cls}"></i>{_esc(lbl.title())} {rounded_pcts[i]}%</span>'
+            for i, (lbl, _v, seg_cls) in enumerate(dist_vals)
+        )
+    else:
+        dist_segs = "".join(
+            f'<div class="dist-seg {seg_cls}" style="width:25%" title="{_esc(lbl)}"></div>'
+            for lbl, _v, seg_cls in dist_vals
+        )
+        dist_legend = "".join(
+            f'<span><i class="dist-dot {seg_cls}"></i>{_esc(lbl.title())} N/A</span>'
+            for lbl, _v, seg_cls in dist_vals
+        )
 
     obs_sc = risk_raw.get("observations_only_score")
     fc_sc = risk_raw.get("forecast_component_score")
@@ -482,7 +554,7 @@ def _render_live_risk_monitor_body(
         f'<span class="live-indicator"><span class="live-pulse status-{_esc(risk_class)}" aria-hidden="true"></span>LIVE TELEMETRY MONITOR</span>'
         f'<span id="live-utc-clock" class="mono-pill">UTC CLOCK</span>'
         f'<span id="live-monitor-age" class="muted">Updated --</span>'
-        f'<span id="live-monitor-sync" class="muted">Auto-sync active</span>'
+        f'<span id="live-monitor-sync" class="muted">{"Snapshot sync (~15 min)" if static_mode else "Auto-sync active"}</span>'
         f'</div>'
         f'<div class="risk-spectrum-card">'
         f'<div class="risk-spec-head"><span>OPERATIONAL HAZARD SPECTRUM</span><strong>{_esc(spec_lbl)}</strong></div>'
@@ -521,46 +593,13 @@ def _render_alerts_event_feed(
     ref_dt: Optional[datetime] = None,
 ) -> str:
     now_ref = ref_dt or utcnow()
-    raw = evs.get("events") or {}
-    extra = diag.get("conditions_extra") or {}
-    swpc_alerts = extra.get("swpc_alerts") or {}
-    active_arrival_ids = {
-        str(c.get("activity_id") or "").strip()
-        for c in (diag.get("cme_arrivals") or ())
-        if isinstance(c, dict)
-        and c.get("activity_id")
-        and not (is_finite_number(c.get("hours_until_arrival")) and float(c["hours_until_arrival"]) < -EVENT_PASSED_CUTOFF_HOURS)
-    }
+    flares, cmes, rbe_list, swpc_dedup, incidents_list = _filter_active_feed_items(
+        diag, evs, incidents, now_ref
+    )
+    incidents = incidents_list
 
-    flares = [
-        f for f in (raw.get("flares") or ())
-        if isinstance(f, dict) and _is_within_passed_window(f.get("end_time") or f.get("peak_time") or f.get("begin_time"), now_ref)
-    ]
-    cmes = [
-        c for c in (raw.get("cmes") or ())
-        if isinstance(c, dict) and (
-            _is_within_passed_window(c.get("start_time"), now_ref)
-            or (bool(c.get("is_earth_directed")) and str(c.get("activity_id") or "").strip() in active_arrival_ids)
-        )
-    ]
     def _rbe_ts(r: Dict[str, Any]) -> Any:
         return r.get("event_time") or r.get("eventTime") or r.get("start_time")
-
-    rbe_list = [
-        r for r in (raw.get("rbe") or ())
-        if isinstance(r, dict) and _is_within_passed_window(_rbe_ts(r), now_ref)
-    ]
-    swpc_combined = [
-        item for item in (swpc_alerts.get("active") or [])
-        if isinstance(item, dict) and _is_active_swpc_bulletin(item, now_ref)
-    ]
-    seen_swpc = set()
-    swpc_dedup: List[Dict[str, Any]] = []
-    for item in swpc_combined:
-        sig = f"{item.get('issue_datetime')}|{item.get('message', '')[:45]}"
-        if sig not in seen_swpc:
-            seen_swpc.add(sig)
-            swpc_dedup.append(item)
 
     def _ts_epoch(val: Any) -> float:
         dt = parse_utc_timestamp(val)
@@ -822,6 +861,68 @@ def _render_alerts_event_feed(
     return search_and_tabs + hero_strip + f'<div class="feed-scroll">{flares_block}{radio_block}{cmes_block}{inc_block}</div>'
 
 
+def _build_cme_ecliptic_payload(snap: Dict[str, Any], diag: Dict[str, Any], evs: Dict[str, Any]) -> Dict[str, Any]:
+    """Build compact ecliptic propagation & HUXt ambient wind payload for the top-view CME canvas."""
+    conds = snap.get("conditions") or {}
+    sw = conds.get("solar_wind") or {}
+    huxt = diag.get("huxt_solar_wind") or {}
+    stereo = diag.get("stereo_geometry") or {}
+    raw_ev = evs.get("events") or {}
+
+    ambient_w = (
+        huxt.get("mean_ambient_wind_kms")
+        if is_finite_number(huxt.get("mean_ambient_wind_kms"))
+        else (sw.get("speed") if is_finite_number(sw.get("speed")) else 400.0)
+    )
+    merged: Dict[str, Dict[str, Any]] = {}
+    for c in (diag.get("cme_arrivals") or ()):
+        if not isinstance(c, dict) or not c.get("start_time"):
+            continue
+        cid = str(c.get("activity_id") or c.get("start_time"))
+        merged[cid] = {
+            "activity_id": cid,
+            "start_time": c.get("start_time"),
+            "v0_kms": float(c["speed_kms"]) if is_finite_number(c.get("speed_kms")) else 450.0,
+            "half_angle_deg": float(c["half_angle_deg"]) if is_finite_number(c.get("half_angle_deg")) else 30.0,
+            "longitude_deg": float(c["longitude_deg"]) if is_finite_number(c.get("longitude_deg")) else 0.0,
+            "is_earth_directed": True,
+            "gamma_km_inv": 0.2e-7,
+            "eta_utc": c.get("eta_utc"),
+            "method": c.get("method") or "Drag-based screening estimate",
+        }
+    for c in (raw_ev.get("cmes") or ()):
+        if not isinstance(c, dict) or not c.get("start_time"):
+            continue
+        cid = str(c.get("activity_id") or c.get("start_time"))
+        if cid in merged:
+            if is_finite_number(c.get("half_angle_deg")):
+                merged[cid]["half_angle_deg"] = float(c["half_angle_deg"])
+            if is_finite_number(c.get("longitude_deg")):
+                merged[cid]["longitude_deg"] = float(c["longitude_deg"])
+        elif len(merged) < 10:
+            merged[cid] = {
+                "activity_id": cid,
+                "start_time": c.get("start_time"),
+                "v0_kms": float(c["speed_kms"]) if is_finite_number(c.get("speed_kms")) else 400.0,
+                "half_angle_deg": float(c["half_angle_deg"]) if is_finite_number(c.get("half_angle_deg")) else 24.0,
+                "longitude_deg": float(c["longitude_deg"]) if is_finite_number(c.get("longitude_deg")) else 0.0,
+                "is_earth_directed": bool(c.get("is_earth_directed")),
+                "gamma_km_inv": 0.2e-7,
+                "eta_utc": c.get("estimated_arrival"),
+                "method": "Catalogued CME",
+            }
+    cmes_out = sorted(merged.values(), key=lambda x: str(x.get("start_time") or ""))[-8:]
+    return {
+        "reference_time_utc": snap.get("generated_at"),
+        "ambient_wind_kms": round(float(ambient_w), 1),
+        "stereo_a_lon_deg": float(stereo["separation_deg"]) if is_finite_number(stereo.get("separation_deg")) else -25.0,
+        "huxt_available": bool(huxt.get("available")),
+        "huxt_ecliptic_ring_speeds_kms": list(huxt.get("ecliptic_ring_speeds_kms") or ()),
+        "huxt_forecast_series": list(huxt.get("forecast_series") or ()),
+        "cmes": cmes_out,
+    }
+
+
 def _extract_embedded_chart_data(snap: Dict[str, Any], diag: Dict[str, Any], evs: Dict[str, Any]) -> Dict[str, Any]:
     existing = diag.get("chart_series") or (snap.get("diagnostics") or {}).get("chart_series")
     if isinstance(existing, dict) and existing:
@@ -929,12 +1030,20 @@ def _render_events_section(snap: Dict[str, Any], diag: Dict[str, Any]) -> str:
     regions = (diag.get("conditions_extra") or {}).get("active_regions") or []
     ar_html = ""
     if regions:
-        ar_rows = "".join(
-            f"<tr><td>AR {_esc(r.get('region'))}</td><td>{_esc(r.get('location') or 'N/A')}</td>"
-            f"<td>{_esc(format_number(r.get('area'), '.0f'))} msh</td><td>{_esc(r.get('mag_class') or '')} ({_esc(r.get('complexity') or '')})</td>"
-            f"<td>{_esc(format_percent(r.get('c_flare_probability')))} / {_esc(format_percent(r.get('m_flare_probability')))} / {_esc(format_percent(r.get('x_flare_probability')))}</td></tr>"
-            for r in regions[:8]
-        )
+        def _ar_row(r: Dict[str, Any]) -> str:
+            area_txt = f"{format_number(r.get('area'), '.0f')} msh" if is_finite_number(r.get("area")) else "—"
+            mag_raw = str(r.get("mag_class") or "").strip()
+            comp_raw = str(r.get("complexity") or "").strip()
+            mag_txt = f"{mag_raw} ({comp_raw})" if mag_raw else "Unclassified"
+            p_c = format_percent(r.get("c_flare_probability")) if is_finite_number(r.get("c_flare_probability")) else "—"
+            p_m = format_percent(r.get("m_flare_probability")) if is_finite_number(r.get("m_flare_probability")) else "—"
+            p_x = format_percent(r.get("x_flare_probability")) if is_finite_number(r.get("x_flare_probability")) else "—"
+            return (
+                f"<tr><td>AR {_esc(r.get('region'))}</td><td>{_esc(r.get('location') or '—')}</td>"
+                f"<td>{_esc(area_txt)}</td><td>{_esc(mag_txt)}</td>"
+                f"<td>{_esc(p_c)} / {_esc(p_m)} / {_esc(p_x)}</td></tr>"
+            )
+        ar_rows = "".join(_ar_row(r) for r in regions[:8])
         ar_html = (
             '<h3>NOAA Active Regions</h3><div class="table-wrap"><table class="events-table"><thead><tr>'
             '<th>Region</th><th>Location</th><th>Area</th><th>Magnetic Class</th><th>24h C / M / X Prob</th>'
@@ -1246,6 +1355,21 @@ def render_html_dashboard(
         else "Unavailable"
     )
 
+    huxt_ctx = diag.get("huxt_solar_wind") or {}
+    if huxt_ctx.get("available"):
+        fc_by_h = {int(pt["lead_hours"]): pt["speed_kms"] for pt in (huxt_ctx.get("forecast_series") or ()) if isinstance(pt, dict) and "lead_hours" in pt}
+        huxt_line = (
+            f"+24h {format_number(fc_by_h.get(24), '.0f')} / +48h {format_number(fc_by_h.get(48), '.0f')} / "
+            f"+72h {format_number(fc_by_h.get(72), '.0f')} km/s"
+        )
+        huxt_meta = (
+            f"Ambient mean: {format_number(huxt_ctx.get('mean_ambient_wind_kms'), '.0f')} km/s | "
+            f"SIR/CIR steepening: {'YES' if huxt_ctx.get('stream_interaction_detected') else 'NO'}"
+        )
+    else:
+        huxt_line = "Unavailable"
+        huxt_meta = str(huxt_ctx.get("reason") or "Awaiting L1 solar wind observations")
+
     diag_html = (
         f'<div class="card"><h3>Magnetopause Standoff (Shue 1998)</h3>'
         f'<div class="card-value">{_esc(format_number(mp.get("standoff_re"), ".2f"))} R_E</div>'
@@ -1280,6 +1404,10 @@ def render_html_dashboard(
         f'<p class="muted">LYRA LYTAF: {_esc(lytaf_line)}</p>'
         f'<p class="muted">SolO MAG (CDAWeb): {_esc(solo_line)}</p></div>'
         f'<div class="card"><h3>System Impact Matrix</h3><ul class="provenance">{impact_rows}</ul></div>'
+        f'<div class="card"><h3>HUXt Solar Wind Model (Context-Only)</h3>'
+        f'<p><strong>{_esc(huxt_line)}</strong></p>'
+        f'<p class="muted">{_esc(huxt_meta)}</p>'
+        f'<p class="muted">Owens et al. (2020) 2D upwind solver (30 R_sun &rarr; 1.2 AU) &middot; excluded from risk weights</p></div>'
     )
 
     l1_val = snap.get("l1_validation") or {}
@@ -1342,6 +1470,39 @@ def render_html_dashboard(
     figure_plates = [p for p in all_plates if (p.category or "figure") == "figure"]
     imagery_plates = [p for p in all_plates if (p.category or "figure") != "figure"]
 
+    preferred_qv = ("sdo_aia_193", "sdo_aia_304", "sdo_hmi_magnetogram", "lasco_c2", "solo_eui_fsi174", "ovation_north")
+    by_key_img = {p.key: p for p in imagery_plates}
+    qv_plates: List[PlateRecord] = [by_key_img[k] for k in preferred_qv if k in by_key_img]
+    for p in imagery_plates:
+        if len(qv_plates) >= 6:
+            break
+        if p not in qv_plates:
+            qv_plates.append(p)
+    if qv_plates:
+        qv_tiles = "".join(
+            f'<button type="button" class="quickview-tile open-image" '
+            f'data-src="{_esc(asset_prefix + p.relative_path)}" '
+            f'data-title="{_esc(p.title)}" '
+            f'data-meta="Obs: {_esc(p.observation_time_utc or "N/A")} | Source: {_esc(p.source or "Observatory")}">'
+            f'<img src="{_esc(asset_prefix + p.relative_path)}" alt="{_esc(p.title)}" loading="lazy">'
+            f'<span class="qv-cap"><strong>{_esc(p.title)}</strong>'
+            f'<small>{_esc(str(p.observation_time_utc or "N/A")[:16].replace("T", " "))} UTC</small></span>'
+            f'</button>'
+            for p in qv_plates
+        )
+        solar_quickview_strip = (
+            f'<section id="solar-quickview" class="panel solar-quickview" data-view-group="overview" aria-labelledby="qv-heading">\n'
+            f'  <div class="section-head qv-head">'
+            f'    <div><h2 id="qv-heading">Live Solar Disc &amp; Corona Quick-View</h2>'
+            f'    <p>Click any plate to enlarge &middot; full {len(imagery_plates)}-plate observatory gallery in Solar Imagery</p></div>'
+            f'    <button type="button" class="btn-pill" data-switch-tab="imagery">View all {len(imagery_plates)} observatory plates &rarr;</button>'
+            f'  </div>\n'
+            f'  <div class="quickview-grid">{qv_tiles}</div>\n'
+            f'</section>'
+        )
+    else:
+        solar_quickview_strip = ""
+
     forecast_plates = [p for p in figure_plates if p.section == "forecast" or p.key in ("risk_timeline", "risk_trend", "geomagnetic", "auroral_boundary")]
     sw_plates = [p for p in figure_plates if p.section == "solar-wind" or p.key == "solar_wind"]
     ev_plates = [p for p in figure_plates if p not in forecast_plates and p not in sw_plates]
@@ -1364,6 +1525,7 @@ def render_html_dashboard(
     static_telemetry_json = json.dumps(spark, ensure_ascii=False).replace("<", "\\u003c")
     chart_data_payload = _extract_embedded_chart_data(snap, diag, evs)
     chart_data_json = json.dumps(chart_data_payload, ensure_ascii=False).replace("<", "\\u003c")
+    cme_ecliptic_json = json.dumps(_build_cme_ecliptic_payload(snap, diag, evs), ensure_ascii=False).replace("<", "\\u003c")
 
     live_chart_block = (
         '<div class="live-chart-card">'
@@ -1373,13 +1535,47 @@ def render_html_dashboard(
         '</div>'
     )
 
+    cme_ecliptic_block = (
+        '<div id="cme-ecliptic-card" class="ecliptic-card">'
+        '<div class="plate-header">'
+        '<div><strong>Top-View Heliocentric Ecliptic CME &amp; HUXt Solar Wind Propagation</strong>'
+        '<span class="muted ecliptic-sub">Analytical Vrsnak Drag-Based Model (21.5 R_sun &rarr; 1 AU) + HUXt ambient Parker-spiral wind field</span></div>'
+        '<span id="ecliptic-time-readout" class="mono-pill">NOW</span>'
+        '</div>'
+        '<div class="ecliptic-canvas-wrap"><canvas id="cme-ecliptic-canvas" width="900" height="440" aria-label="Top-view Sun-to-Earth CME propagation animation"></canvas></div>'
+        '<div class="ecliptic-controls">'
+        '<button id="ecliptic-play-btn" type="button" class="btn-pill">Pause</button>'
+        '<button id="ecliptic-now-btn" type="button" class="btn-pill">NOW</button>'
+        '<label class="ecliptic-slider-wrap" for="ecliptic-slider"><span>Offset (h)</span>'
+        '<input id="ecliptic-slider" type="range" min="-48" max="96" step="0.5" value="0"></label>'
+        '<button id="ecliptic-speed-btn" type="button" class="btn-pill">3x</button>'
+        '<span id="ecliptic-status-line" class="muted ecliptic-status">Initializing ecliptic propagation...</span>'
+        '</div>'
+        '</div>'
+    )
+
     dq_feeds = list(((snap.get("data_quality") or {}).get("feeds") or {}).values())
     if dq_feeds:
+        def _feed_badge_cls(st: Any) -> str:
+            s = str(st or "").upper()
+            if s == "VALID":
+                return "status-valid"
+            if s == "QUIET":
+                return "status-quiet"
+            return "status-unavailable"
+
+        def _feed_notes(fd: Dict[str, Any]) -> str:
+            if fd.get("error"):
+                return str(fd["error"])
+            if str(fd.get("quality_status") or "").upper() == "QUIET":
+                return "0 events in lookback window"
+            return "None"
+
         h_rows = "".join(
             f"<tr><td><strong>{_esc(f.get('product'))}</strong></td><td>{_esc(f.get('provider'))}</td>"
-            f"<td><span class=\"badge status-{'valid' if f.get('quality_status') == 'VALID' else 'unavailable'}\">{_esc(f.get('quality_status'))}</span></td>"
+            f"<td><span class=\"badge {_feed_badge_cls(f.get('quality_status'))}\">{_esc(f.get('quality_status'))}</span></td>"
             f"<td>{_esc(f.get('valid_count', 0))} / {_esc(f.get('invalid_count', 0))}</td>"
-            f"<td>{_esc(f.get('retrieved_at') or 'N/A')}</td><td>{_esc(f.get('error') or 'None')}</td></tr>"
+            f"<td>{_esc(f.get('retrieved_at') or 'N/A')}</td><td>{_esc(_feed_notes(f))}</td></tr>"
             for f in dq_feeds
         )
         health_table_section = (
@@ -1404,7 +1600,7 @@ def render_html_dashboard(
     risk_gauge_text = f"{risk_gauge_score}" if exec_sec["available"] and is_finite_number(risk_score_num) else "N/A"
     concerns_str = "; ".join(exec_sec["concerns"]) if exec_sec["concerns"] else "Nominal operational status."
 
-    usable_n = sum(1 for f in dq_feeds if f.get("quality_status") == "VALID")
+    usable_n = sum(1 for f in dq_feeds if f.get("quality_status") in ("VALID", "QUIET"))
     total_n = len(dq_feeds) or 1
     feed_avail_pct = round((usable_n / total_n) * 100.0) if dq_feeds else (100 if qual["required_ready"] else 0)
     probs = extra.get("flare_probabilities") or {}
@@ -1428,8 +1624,8 @@ def render_html_dashboard(
         else ""
     )
 
-    kpi_ribbon_html, forecast_quick_strip_html = _render_kpi_ribbon(snap, diag, evs, fc, incidents)
-    live_monitor_body = _render_live_risk_monitor_body(snap, diag, risk_class)
+    kpi_ribbon_html, forecast_quick_strip_html = _render_kpi_ribbon(snap, diag, evs, fc, incidents, ref_dt=ref_dt)
+    live_monitor_body = _render_live_risk_monitor_body(snap, diag, risk_class, static_mode=static_mode)
     alerts_feed_html = _render_alerts_event_feed(diag, evs, incidents, ref_dt=ref_dt)
 
     if report_download_endpoint is None and static_mode:
@@ -1459,7 +1655,7 @@ def render_html_dashboard(
         header_download_btn = '<button id="download-report-open" type="button" class="btn-primary">Download PDF</button>'
         dl_help = _help_btn("report_download", "Comprehensive PDF Report")
         download_section = (
-            f'<section id="report-download" class="panel" aria-labelledby="dl-heading">\n'
+            f'<section id="report-download" class="panel" data-view-group="diagnostics" aria-labelledby="dl-heading">\n'
             f'  <div class="section-head"><div class="head-title-row"><h2 id="dl-heading">Download Comprehensive PDF Report</h2>{dl_help}</div>'
             f'  <p>Export PDF dossier, ReportSnapshot JSON, interactive timeline &amp; text report</p></div>\n'
             f'  <form id="download-form" class="download-form" action="{ep_esc}" method="POST" data-download-endpoint="{ep_esc}" data-report-file="{file_esc}">\n'
@@ -1469,8 +1665,9 @@ def render_html_dashboard(
             f'    </div>\n'
             f'    <label class="consent-row" for="download-consent">\n'
             f'      <input id="download-consent" type="checkbox" name="consent" value="yes" required>\n'
-            f'      <span>I consent to my email being recorded by the site owner for this PDF report download.</span>\n'
+            f'      <span>I consent to my email being submitted via Formspree to the site author (Ahmed.A.E) to record this PDF report download.</span>\n'
             f'    </label>\n'
+            f'    <p class="privacy-note">Privacy notice: Submitting this form transmits your email through <strong>Formspree</strong> (<a href="https://formspree.io/legal/privacy-policy" target="_blank" rel="noopener noreferrer">formspree.io privacy policy</a>) to the author (<code>ahmed.abdo@science.tanta.edu.eg</code>) solely to log PDF report downloads. Emails are never sold or shared for advertising; the JSON, interactive timeline, and text report links below require no email.</p>\n'
             f'    <input type="hidden" name="subject" value="Solar Mission Control full report download">\n'
             f'    <input type="hidden" name="recipient_reference" value="ahmed.abdo@science.tanta.edu.eg">\n'
             f'    <input type="hidden" name="report_file" value="{file_esc}">\n'
@@ -1489,16 +1686,24 @@ def render_html_dashboard(
             f'</section>'
         )
 
+    stream_badge_text = "Static Snapshot (15m auto)" if static_mode else "Stream: Connecting"
+    stream_badge_class = "status-valid" if static_mode else "status-disconnected"
+    last_event_hidden = " hidden" if static_mode else ""
+
     return dash_tpl.format(
         asset_prefix=_esc(asset_prefix),
         static_mode=_esc("true" if static_mode else "false"),
         generated_at=_esc(snap.get("generated_at")),
         forecast_issued_at=_esc(fc["nowcast_issued_at"]),
+        stream_badge_text=_esc(stream_badge_text),
+        stream_badge_class=_esc(stream_badge_class),
+        last_event_hidden=last_event_hidden,
         quality_banner=banner_html,
         header_download_btn=header_download_btn,
         header_rebuild_link=header_rebuild_link,
         kpi_ribbon_html=kpi_ribbon_html,
         forecast_quick_strip_html=forecast_quick_strip_html,
+        solar_quickview_strip=solar_quickview_strip,
         risk_class=_esc(risk_class),
         risk_level=_esc(risk_level),
         risk_score_display=_esc(exec_sec["score_display"]),
@@ -1513,6 +1718,7 @@ def render_html_dashboard(
         condition_cards=condition_cards_html,
         forecast_section="\n".join(fc_items),
         live_chart_block=live_chart_block,
+        cme_ecliptic_block=cme_ecliptic_block,
         interactive_section=interactive_html,
         forecast_plates_section=forecast_plates_html,
         diagnostics_section=diag_html,
@@ -1528,6 +1734,7 @@ def render_html_dashboard(
         text_report_section=text_report_html,
         static_telemetry_json=static_telemetry_json,
         chart_data_json=chart_data_json,
+        cme_ecliptic_json=cme_ecliptic_json,
         run_id=_esc(snap.get("run_id")),
         publication_id=_esc(publication_id or ""),
         help_kpi_ribbon=_help_btn("kpi_ribbon", "Live Space Weather Telemetry Ribbon"),

@@ -496,3 +496,142 @@ class TestReportConsistency(unittest.TestCase):
         self.assertIn(".events-table th, .events-table td { text-align: left; padding: 0.48rem 0.62rem; border-bottom: 1px solid var(--border); vertical-align: top; white-space: nowrap; }", css_text)
         self.assertIn(".events-table td:last-child { white-space: normal; overflow-wrap: break-word; }", css_text)
         self.assertIn("-webkit-line-clamp: 3;", css_text)
+
+    def test_peer_review_fixes_alerts_weights_quiet_static_ar_formspree_tabs_ecliptic_and_huxt(self) -> None:
+        import re
+        from solar_mission_control.domain.quality import DataQualityReport, FeedHealth
+        from solar_mission_control.reporting.plate_registry import PlateRecord
+
+        now = datetime(2026, 12, 11, 12, 0, tzinfo=timezone.utc)
+        cfg = AppConfig()
+        meas = build_measurements(
+            xray=[XRayData(now - timedelta(minutes=2), 1e-7, 1.0e-6, retrieved_at=now.isoformat())],
+            protons=[ProtonData(now - timedelta(minutes=2), 0.2, 0.1, 0.05, retrieved_at=now.isoformat())],
+            solar_wind=[SolarWindData(now - timedelta(minutes=2), 400.0, 5.0, 1e5, -1.0, 5.0, source="SOLAR-1", active=True, retrieved_at=now.isoformat())],
+            kp=[KpObservation(now - timedelta(hours=1), 2.1, retrieved_at=now.isoformat())],
+            dst=[DstObservation(now - timedelta(minutes=10), -12.0, retrieved_at=now.isoformat())],
+            risk_cfg=cfg.risk,
+            reference_time=now,
+        )
+        feeds = {
+            "xray": FeedHealth("xray", "noaa", "OK", "VALID", "VALID", valid_count=100),
+            "GST": FeedHealth("GST", "donki", "OK", "EMPTY", "QUIET", valid_count=0),
+            "MPC": FeedHealth("MPC", "donki", "OK", "EMPTY", "QUIET", valid_count=0),
+            "SEP": FeedHealth("SEP", "donki", "OK", "EMPTY", "QUIET", valid_count=0),
+        }
+        qual = assess_data_quality(meas, cfg.risk.required_components, donki_status="AVAILABLE", feeds=feeds)
+        risk, outlook = RiskEngine(cfg.risk).assess(meas)
+
+        # Custom events: 2 old flares (>10h ago) + 1 fresh CME -> Active Feed has 1 event, KPI must also show 1 (not 4)
+        events_payload = {
+            "flares": [
+                {"begin_time": (now - timedelta(hours=36)).isoformat(), "peak_time": (now - timedelta(hours=35)).isoformat(), "class_type": "C1.2"},
+                {"begin_time": (now - timedelta(hours=24)).isoformat(), "peak_time": (now - timedelta(hours=23)).isoformat(), "class_type": "C2.0"},
+            ],
+            "cmes": [
+                {
+                    "activity_id": "2026-12-11T08:00:00-CME-001",
+                    "start_time": (now - timedelta(hours=4)).isoformat(),
+                    "speed_kms": 750.0,
+                    "half_angle_deg": 32.0,
+                    "longitude_deg": 5.0,
+                    "is_earth_directed": True,
+                }
+            ],
+        }
+        diag_extra = {
+            "conditions_extra": {
+                "active_regions": [
+                    {
+                        "region": 4589,
+                        "location": "S12W30",
+                        "area": None,
+                        "mag_class": "",
+                        "complexity": "UNKNOWN",
+                        "c_flare_probability": 0.0,
+                        "m_flare_probability": 0.0,
+                        "x_flare_probability": 0.0,
+                    }
+                ]
+            },
+            "huxt_solar_wind": {
+                "available": True,
+                "context_only": True,
+                "excluded_from_risk": True,
+                "mean_ambient_wind_kms": 410.0,
+                "stream_interaction_detected": False,
+                "forecast_series": [
+                    {"lead_hours": 24, "speed_kms": 420.0},
+                    {"lead_hours": 48, "speed_kms": 440.0},
+                    {"lead_hours": 72, "speed_kms": 415.0},
+                ],
+                "ecliptic_ring_speeds_kms": [410.0] * 36,
+            },
+        }
+        snap = build_report_snapshot(
+            run_id="run-peer-fixes",
+            config=cfg,
+            measurements=meas,
+            quality=qual,
+            risk=risk,
+            outlook=outlook,
+            events=events_payload,
+            diagnostics=diag_extra,
+            generated_at=now.isoformat(),
+        )
+        img_plate = PlateRecord(
+            key="sdo_aia_193",
+            title="SDO/AIA 193 A (Corona)",
+            relative_path="images/sdo_aia_193.png",
+            observation_time_utc=now.isoformat(),
+            context_only=True,
+            category="sdo",
+            source="SunPy Fido",
+        )
+        htm = render_html_dashboard(
+            snap,
+            plates=[img_plate],
+            asset_prefix="./",
+            static_mode=True,
+            report_download_endpoint="https://formspree.io/f/mqpebbqq",
+        )
+        # 1. Exact 1:1 alert count match (KPI = 1, Feed = 1)
+        self.assertIn("<span>Active Alerts</span>", htm)
+        self.assertIn('<div class="kpi-val">1</div><div class="kpi-foot">0 flares &middot; 1 CME &middot; 0 alerts</div>', htm)
+        self.assertIn("<strong>1</strong><span>events tracked</span>", htm)
+
+        # 2. Exact weighted threat contribution percentages (Protons 5*0.20=1.0 is ~6-8%, never clamped 12%)
+        self.assertNotIn("Protons 12%", htm)
+
+        # 3. QUIET status badge & 0-event note for empty DONKI endpoints
+        self.assertIn("status-quiet", htm)
+        self.assertIn("0 events in lookback window", htm)
+        self.assertIn("4/4", htm)
+
+        # 4. Server-rendered Static Snapshot badge & hidden Last Event
+        self.assertIn("Static Snapshot (15m auto)", htm)
+        self.assertNotIn("Stream: Connecting", htm)
+        self.assertIn('<span class="meta-item" hidden>Last Event:', htm)
+
+        # 5. Clean Active Region fallback formatting
+        self.assertIn("<td>AR 4589</td><td>S12W30</td><td>—</td><td>Unclassified</td>", htm)
+        self.assertNotIn("N/A msh", htm)
+        self.assertNotIn(" (UNKNOWN)", htm)
+
+        # 6 & 7. Formspree disclosure + header unofficial notice
+        self.assertIn("Formspree", htm)
+        self.assertIn("formspree.io/legal/privacy-policy", htm)
+        self.assertIn("Independent Personal &amp; Research Space Weather Monitor", htm)
+
+        # 8. Tabs, top Solar Quick-View, Top-View Ecliptic Canvas & HUXt card + strict CSP hygiene
+        self.assertIn('role="tablist"', htm)
+        self.assertIn('id="solar-quickview"', htm)
+        self.assertIn('id="cme-ecliptic-canvas"', htm)
+        self.assertIn("./static/js/cme_ecliptic.js", htm)
+        self.assertIn("HUXt Solar Wind Model (Context-Only)", htm)
+        self.assertIn("+24h 420 / +48h 440 / +72h 415 km/s", htm)
+        for script_open in re.findall(r"<script\b[^>]*>", htm, flags=re.IGNORECASE):
+            if 'type="application/json"' in script_open:
+                continue
+            self.assertIn("src=", script_open)
+        self.assertIsNone(re.search(r"\son[a-z]+\s*=", htm, flags=re.IGNORECASE))

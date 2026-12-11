@@ -12,7 +12,7 @@
   }
 
   if (document.body && document.body.dataset && document.body.dataset.staticMode === "true") {
-    setStatus("Static Snapshot", "status-valid");
+    setStatus("Static Snapshot (15m auto)", "status-valid");
     return;
   }
 

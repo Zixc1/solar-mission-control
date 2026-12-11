@@ -43,3 +43,28 @@ def dbm_transit_hours(
         else:
             hi = mid
     return (0.5 * (lo + hi)) / 3600.0
+
+
+def dbm_radius_au(
+    t_hours: float,
+    v0_kms: float,
+    ambient_wind_kms: float = 400.0,
+    gamma_km_inv: float = 0.2e-7,
+) -> float:
+    """Analytical Vrsnak et al. (2013) Drag-Based Model heliocentric distance in AU at ``t_hours``."""
+    t_s = float(t_hours) * 3600.0
+    if t_s <= 0.0:
+        return SUN_START_RADIUS_KM / AU_KM
+
+    v0 = max(150.0, float(v0_kms))
+    w = max(200.0, float(ambient_wind_kms))
+    dv = v0 - w
+    if abs(dv) < 1.0 or gamma_km_inv <= 0.0:
+        r_km = SUN_START_RADIUS_KM + v0 * t_s
+        return r_km / AU_KM
+
+    sign = 1.0 if dv > 0 else -1.0
+    g = abs(gamma_km_inv)
+    arg = max(1e-9, 1.0 + sign * g * dv * t_s)
+    r_km = SUN_START_RADIUS_KM + w * t_s + (sign / g) * math.log(arg)
+    return max(SUN_START_RADIUS_KM / AU_KM, r_km / AU_KM)

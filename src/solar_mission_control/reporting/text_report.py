@@ -121,7 +121,7 @@ def render_text_report(
     threats = diag["threats"]
 
     feeds = list((dq.get("feeds") or {}).values())
-    usable_feeds = sum(1 for f in feeds if f.get("quality_status") == "VALID")
+    usable_feeds = sum(1 for f in feeds if f.get("quality_status") in ("VALID", "QUIET"))
     feed_avail_pct = round((usable_feeds / len(feeds)) * 100.0) if feeds else (100 if qual["required_ready"] else 0)
 
     raw_score = risk.get("score")
@@ -333,8 +333,11 @@ def render_text_report(
     regions = extra.get("active_regions") or []
     if regions:
         for r in regions[:10]:
+            ar_area = f"{format_number(r.get('area'), '.0f')} msh" if r.get("area") is not None else "—"
+            mag_raw = str(r.get("mag_class") or "").strip()
+            ar_mag = f"{mag_raw:<6s} ({r.get('complexity', 'UNKNOWN')})" if mag_raw else "Unclassified"
             lines.append(
-                f"      AR {str(r.get('region') or ''):>5s} {str(r.get('location') or 'N/A'):<7s} area={format_number(r.get('area'), '.0f')} msh | mag={str(r.get('mag_class') or ''):<6s} ({r.get('complexity', 'UNKNOWN')}) | C/M/X={format_number(r.get('c_flare_probability'), '.0f')}/{format_number(r.get('m_flare_probability'), '.0f')}/{format_number(r.get('x_flare_probability'), '.0f')}%"
+                f"      AR {str(r.get('region') or ''):>5s} {str(r.get('location') or '—'):<7s} area={ar_area} | mag={ar_mag} | C/M/X={format_number(r.get('c_flare_probability'), '.0f')}/{format_number(r.get('m_flare_probability'), '.0f')}/{format_number(r.get('x_flare_probability'), '.0f')}%"
             )
     else:
         lines.append("      Active-region data unavailable.")

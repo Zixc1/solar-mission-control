@@ -9,6 +9,7 @@ from typing import Any, Dict, List, Optional, Sequence
 from solar_mission_control.config.models import AppConfig
 from solar_mission_control.core.clock import ensure_utc, utcnow
 from solar_mission_control.domain.assessments import RiskAssessment
+from solar_mission_control.domain.enums import ProductStatus, TransportStatus
 from solar_mission_control.domain.forecasts import ForecastOutlook
 from solar_mission_control.domain.provenance import DespikeEdit
 from solar_mission_control.domain.quality import DataQualityReport, FeedHealth
@@ -34,6 +35,7 @@ from solar_mission_control.science.cme_transit import dbm_transit_hours
 from solar_mission_control.science.cme_uncertainty import estimate_cme_arrival_uncertainty
 from solar_mission_control.science.coupling import compute_magnetosphere_coupling, dynamic_pressure_npa, newell_coupling
 from solar_mission_control.science.historical_analogs import find_nearest_storm_analog, find_storm_analogs
+from solar_mission_control.science.huxt_model import run_huxt_solar_wind
 from solar_mission_control.science.magnetopause import shue_magnetopause_standoff
 from solar_mission_control.science.physics_nowcast import build_physics_nowcast_advisory
 from solar_mission_control.science.shock_analysis import detect_interplanetary_shock
@@ -171,6 +173,9 @@ def _compute_cme_arrivals(acquired: AcquiredTelemetry, now: datetime) -> List[Di
             "activity_id": cme_obj.activity_id,
             "start_time": start_dt.isoformat(),
             "speed_kms": round(float(sp), 1),
+            "half_angle_deg": cme_obj.half_angle_deg,
+            "longitude_deg": cme_obj.longitude_deg,
+            "latitude_deg": cme_obj.latitude_deg,
             "geometry_speed_estimate_kms": geom_speed,
             "v_3d_deprojected_kms": geom_speed,
             "stereo_a_separation_deg": deproj.get("stereo_a_separation_deg") if deproj else None,
@@ -347,7 +352,19 @@ class AssessmentCycle:
                 provider=r.provider,
                 transport_status=r.transport_status.value,
                 product_status=r.product_status.value,
-                quality_status="VALID" if r.ok else "UNAVAILABLE",
+                quality_status=(
+                    "VALID"
+                    if r.ok
+                    else (
+                        "QUIET"
+                        if (
+                            r.provider == "donki"
+                            and r.transport_status == TransportStatus.OK
+                            and r.product_status == ProductStatus.EMPTY
+                        )
+                        else "UNAVAILABLE"
+                    )
+                ),
                 valid_count=r.valid_count,
                 invalid_count=r.invalid_count,
                 retrieved_at=r.retrieved_at,
@@ -493,6 +510,7 @@ class AssessmentCycle:
             kp=kp_val,
             reference_time=now,
         )
+        huxt_dict = run_huxt_solar_wind(obs_sw, reference_time=now)
 
         diagnostics = json_safe_value({
             "magnetopause": mp_dict,
@@ -500,6 +518,7 @@ class AssessmentCycle:
             "auroral": auroral_now,
             "coupling": coup_dict,
             "physics_nowcast": phys_nowcast,
+            "huxt_solar_wind": huxt_dict,
             "storm_analog": find_nearest_storm_analog(kp_val, dst_val, sp),
             "storm_analogs": find_storm_analogs(kp_val, dst_val, sp, bz, top_n=3),
             "stereo_geometry": {
