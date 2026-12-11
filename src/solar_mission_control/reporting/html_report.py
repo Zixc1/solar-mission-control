@@ -1529,7 +1529,7 @@ def render_html_dashboard(
         f'<div class="card"><h3>Egypt Geoelectric Field (1D MT Screening)</h3>'
         f'<div class="card-value">{_esc(eg_val)}</div>'
         f'<p class="muted">{_esc(eg_meta)}</p>'
-        f'<p class="muted">1D layered Wait (1954) MT screening &middot; regional INTERMAGNET proxy &middot; excluded from risk weights</p></div>'
+        f'<p class="muted">1D layered Wait (1954) MT screening &middot; regional INTERMAGNET proxy &middot; Red Sea/Med coasts may amplify E ~2x-5x &middot; excluded from risk weights</p></div>'
         f'<div class="card"><h3>Science &amp; Open-Source Credits</h3>'
         f'<p><strong>CME-Forge</strong> (<a href="https://github.com/talwindersinghphd/CME-Forge" target="_blank" rel="noopener noreferrer">Talwinder Singh, MIT &copy; 2026</a>)</p>'
         f'<p class="muted">Inspired our DBM uncertainty envelope, N-S meridional slice, and merged LASCO C2+C3 NRGF plate. Upstream: Johan von Forstner (<code>gcs_python</code>), NOAA SWPC PyCAT, Morgan et al. (2006) NRGF.</p>'

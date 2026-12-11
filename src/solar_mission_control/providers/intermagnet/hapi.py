@@ -62,12 +62,86 @@ def parse_hapi_xyz_csv(
     return timestamps, bx_list, by_list
 
 
+def parse_iaga2002_text(
+    iaga_text: str,
+    fill_cutoff: float = 88000.0,
+) -> Tuple[List[str], List[float], List[float], str]:
+    """Parse IAGA-2002 1-minute text (.min) rejecting 99999/88888 fill values."""
+    timestamps: List[str] = []
+    bx_list: List[float] = []
+    by_list: List[float] = []
+    station_code = ""
+    reported = "XYZF"
+    in_data = False
+
+    for raw_line in (iaga_text or "").splitlines():
+        line = raw_line.strip()
+        if not line:
+            continue
+        upper = line.upper()
+        if not in_data:
+            if upper.startswith("DATE") and "TIME" in upper:
+                in_data = True
+                continue
+            if upper.startswith("IAGA CODE"):
+                val = line.split("|", 1)[0][9:].strip().upper()
+                if val:
+                    station_code = val[:8]
+            elif upper.startswith("REPORTED"):
+                val = line.split("|", 1)[0][8:].strip().upper()
+                if val:
+                    reported = val
+            continue
+
+        parts = line.split()
+        if len(parts) < 6:
+            continue
+        ts = parse_utc_timestamp(f"{parts[0]}T{parts[1]}Z")
+        if ts is None:
+            continue
+        try:
+            c1 = float(parts[3])
+            c2 = float(parts[4])
+        except ValueError:
+            continue
+        if not (math.isfinite(c1) and math.isfinite(c2)):
+            continue
+        if abs(c1) >= fill_cutoff or abs(c2) >= fill_cutoff:
+            continue
+
+        if reported.startswith("HD"):
+            d_rad = math.radians(c2 / 60.0)
+            bx = c1 * math.cos(d_rad)
+            by = c1 * math.sin(d_rad)
+        else:
+            bx = c1
+            by = c2
+
+        timestamps.append(ensure_utc(ts).isoformat())
+        bx_list.append(bx)
+        by_list.append(by)
+
+    return timestamps, bx_list, by_list, station_code
+
+
 def _load_local_override_csv(csv_path: Path, ref_dt: datetime, max_age_seconds: int) -> Optional[Dict[str, Any]]:
     if not csv_path.is_file():
         return None
     try:
         txt = csv_path.read_text(encoding="utf-8", errors="replace")
-        ts_list, bx_list, by_list = parse_hapi_xyz_csv(txt)
+        head = txt[:2048].upper()
+        is_iaga = (
+            csv_path.suffix.lower() in {".min", ".iaga", ".iaga2002"}
+            or ("DATE" in head and "TIME" in head and "|" in head)
+            or "IAGA CODE" in head
+        )
+        station_code = "MLT"
+        if is_iaga:
+            ts_list, bx_list, by_list, parsed_code = parse_iaga2002_text(txt)
+            if parsed_code:
+                station_code = parsed_code
+        else:
+            ts_list, bx_list, by_list = parse_hapi_xyz_csv(txt)
         if len(ts_list) < 30:
             return None
         latest_dt = parse_utc_timestamp(ts_list[-1])
@@ -78,10 +152,10 @@ def _load_local_override_csv(csv_path: Path, ref_dt: datetime, max_age_seconds: 
             return None
         return {
             "available": True,
-            "station_code": "MLT",
-            "station_name": "Misallat, Egypt (Local NRIAG Feed)",
-            "station_lat": 29.52,
-            "station_lon": 30.89,
+            "station_code": station_code,
+            "station_name": f"{station_code} Egypt (Local NRIAG Feed)",
+            "station_lat": 29.52 if station_code == "MLT" else 22.49,
+            "station_lon": 30.89 if station_code == "MLT" else 31.55,
             "is_local_egypt": True,
             "latest_timestamp": ts_list[-1],
             "age_seconds": round(age_s, 1),
@@ -105,7 +179,10 @@ def fetch_regional_magnetometer(
     """Fetch trailing 1-minute (Bx, By) magnetogram from local override or public INTERMAGNET HAPI."""
     ref_dt = ensure_utc(reference_time) if reference_time is not None else utcnow()
 
-    override_env = os.environ.get("SMC_EGYPT_MAG_CSV", "").strip()
+    override_env = (
+        os.environ.get("SMC_EGYPT_MAG_FILE", "").strip()
+        or os.environ.get("SMC_EGYPT_MAG_CSV", "").strip()
+    )
     if override_env:
         local_res = _load_local_override_csv(Path(override_env), ref_dt, max_age_seconds)
         if local_res is not None:

@@ -8,48 +8,51 @@ provinces driven by live regional INTERMAGNET 1-minute magnetometer data (or loc
 from __future__ import annotations
 
 import math
+from datetime import timedelta
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
 
+from solar_mission_control.core.clock import ensure_utc
+from solar_mission_control.processing.timestamps import parse_utc_timestamp
 from solar_mission_control.providers.intermagnet.hapi import fetch_regional_magnetometer
 
 MU_0 = 4.0 * math.pi * 1.0e-7
 
 EGYPT_CONDUCTIVITY_PROVINCES: Dict[str, Dict[str, Any]] = {
     "nile_delta": {
-        "label": "Nile Delta & Med. Basin",
-        "thicknesses_m": (4_000.0, 8_000.0, 23_000.0, 65_000.0),
-        "resistivities_ohm_m": (5.0, 30.0, 300.0, 100.0, 10.0),
+        "label": "Nile Delta & North Coast",
+        "thicknesses_m": (4_000.0, 12_000.0, 20_000.0),
+        "resistivities_ohm_m": (5.0, 30.0, 200.0, 50.0),
         "center_lat": 30.8,
         "center_lon": 31.1,
     },
     "western_desert": {
         "label": "Western Desert Platform",
-        "thicknesses_m": (3_000.0, 12_000.0, 23_000.0, 72_000.0),
-        "resistivities_ohm_m": (25.0, 200.0, 400.0, 120.0, 10.0),
+        "thicknesses_m": (3_000.0, 15_000.0, 20_000.0),
+        "resistivities_ohm_m": (25.0, 150.0, 500.0, 80.0),
         "center_lat": 26.8,
         "center_lon": 27.3,
     },
     "nile_valley_upper": {
-        "label": "Nile Valley / 500 kV Corridor",
-        "thicknesses_m": (1_500.0, 16_500.0, 20_000.0, 72_000.0),
-        "resistivities_ohm_m": (40.0, 800.0, 350.0, 100.0, 10.0),
+        "label": "Upper Egypt / Aswan (500 kV)",
+        "thicknesses_m": (500.0, 18_000.0, 18_000.0),
+        "resistivities_ohm_m": (100.0, 1000.0, 300.0, 70.0),
         "center_lat": 26.2,
         "center_lon": 31.8,
     },
     "sinai_north": {
         "label": "Northern Sinai Basin",
-        "thicknesses_m": (3_000.0, 12_000.0, 20_000.0, 65_000.0),
-        "resistivities_ohm_m": (15.0, 150.0, 300.0, 80.0, 10.0),
+        "thicknesses_m": (3_000.0, 12_000.0, 20_000.0),
+        "resistivities_ohm_m": (15.0, 150.0, 300.0, 60.0),
         "center_lat": 30.5,
         "center_lon": 33.7,
     },
     "arabian_nubian_shield": {
-        "label": "Eastern Desert & S. Sinai Shield",
-        "thicknesses_m": (15_000.0, 20_000.0, 65_000.0),
-        "resistivities_ohm_m": (2500.0, 800.0, 150.0, 10.0),
+        "label": "Eastern Desert & Sinai (Shield)",
+        "thicknesses_m": (10_000.0, 15_000.0, 15_000.0),
+        "resistivities_ohm_m": (800.0, 1500.0, 400.0, 60.0),
         "center_lat": 25.5,
         "center_lon": 34.3,
     },
@@ -117,6 +120,58 @@ def wait_1d_impedance(
     return z_out
 
 
+def _interp_nonfinite(arr: np.ndarray) -> np.ndarray:
+    """Linearly fill any NaN/Inf samples in a 1D array."""
+    finite = np.isfinite(arr)
+    if np.all(finite):
+        return arr
+    if not np.any(finite):
+        return np.zeros_like(arr)
+    idx = np.arange(len(arr))
+    return np.interp(idx, idx[finite], arr[finite])
+
+
+def regularize_1m_series(
+    timestamps: Sequence[str],
+    bx_nt: Sequence[float],
+    by_nt: Sequence[float],
+    *,
+    max_gap_minutes: int = 10,
+) -> Tuple[np.ndarray, np.ndarray]:
+    """Place (Bx, By) onto a uniform 1-min grid, linearly interpolating short gaps (<= max_gap_minutes)."""
+    if len(timestamps) < 2 or len(timestamps) != len(bx_nt) or len(timestamps) != len(by_nt):
+        return _interp_nonfinite(np.asarray(bx_nt, dtype=np.float64)), _interp_nonfinite(np.asarray(by_nt, dtype=np.float64))
+
+    parsed: List[Tuple[int, float, float]] = []
+    for ts_raw, bx_v, by_v in zip(timestamps, bx_nt, by_nt):
+        dt = parse_utc_timestamp(ts_raw)
+        if dt is None or not (math.isfinite(float(bx_v)) and math.isfinite(float(by_v))):
+            continue
+        minute_idx = int(round(ensure_utc(dt).timestamp() / 60.0))
+        parsed.append((minute_idx, float(bx_v), float(by_v)))
+
+    if len(parsed) < 2:
+        return _interp_nonfinite(np.asarray(bx_nt, dtype=np.float64)), _interp_nonfinite(np.asarray(by_nt, dtype=np.float64))
+
+    parsed.sort(key=lambda item: item[0])
+    # If the tail has a long gap (> max_gap_minutes), keep only the contiguous recent segment
+    start_pos = 0
+    for i in range(1, len(parsed)):
+        if parsed[i][0] - parsed[i - 1][0] > max_gap_minutes:
+            start_pos = i
+    seg = parsed[start_pos:]
+    if len(seg) < 8:
+        return _interp_nonfinite(np.asarray(bx_nt, dtype=np.float64)), _interp_nonfinite(np.asarray(by_nt, dtype=np.float64))
+
+    m0 = seg[0][0]
+    m1 = seg[-1][0]
+    grid_idx = np.arange(m0, m1 + 1, dtype=np.float64)
+    obs_idx = np.array([item[0] for item in seg], dtype=np.float64)
+    obs_bx = np.array([item[1] for item in seg], dtype=np.float64)
+    obs_by = np.array([item[2] for item in seg], dtype=np.float64)
+    return np.interp(grid_idx, obs_idx, obs_bx), np.interp(grid_idx, obs_idx, obs_by)
+
+
 def compute_1d_geoelectric_timeseries(
     bx_nt: Sequence[float],
     by_nt: Sequence[float],
@@ -126,8 +181,8 @@ def compute_1d_geoelectric_timeseries(
     resistivities_ohm_m: Sequence[float],
 ) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
     """Compute Ex, Ey, |E| [mV/km] from 1-min (Bx, By) [nT] via 1D MT FFT transfer."""
-    bx = np.asarray(bx_nt, dtype=np.float64)
-    by = np.asarray(by_nt, dtype=np.float64)
+    bx = _interp_nonfinite(np.asarray(bx_nt, dtype=np.float64))
+    by = _interp_nonfinite(np.asarray(by_nt, dtype=np.float64))
     n = len(bx)
     if n < 8 or len(by) != n:
         return np.zeros(n), np.zeros(n), np.zeros(n)
@@ -180,8 +235,12 @@ def assess_egypt_geoelectric(mag_data: Dict[str, Any]) -> Dict[str, Any]:
             "reason": "Insufficient 1-minute magnetometer samples",
         }
 
-    bx_arr = np.asarray(bx, dtype=np.float64)
-    by_arr = np.asarray(by, dtype=np.float64)
+    timestamps = mag_data.get("timestamps") or []
+    if len(timestamps) == len(bx):
+        bx_arr, by_arr = regularize_1m_series(timestamps, bx, by, max_gap_minutes=10)
+    else:
+        bx_arr = _interp_nonfinite(np.asarray(bx, dtype=np.float64))
+        by_arr = _interp_nonfinite(np.asarray(by, dtype=np.float64))
     db_dt = np.hypot(np.diff(bx_arr), np.diff(by_arr))
     db_dt_latest = float(db_dt[-1]) if len(db_dt) else 0.0
     db_dt_peak = float(np.max(db_dt)) if len(db_dt) else 0.0
@@ -220,6 +279,10 @@ def assess_egypt_geoelectric(mag_data: Dict[str, Any]) -> Dict[str, Any]:
         "db_dt_peak_6h_nt_per_min": round(db_dt_peak, 2),
         "peak_e_latest_mv_km": round(peak_latest, 2),
         "peak_e_6h_mv_km": round(peak_6h, 2),
+        "coastal_effect_note": (
+            "1D layered model assumes lateral homogeneity; Red Sea, Gulf of Suez & "
+            "Mediterranean coasts can amplify perpendicular E-fields by ~2x-5x."
+        ),
         "provinces": provinces_out,
     }
 
@@ -350,7 +413,8 @@ def render_egypt_geoelectric_plate(
         "title": "Egypt Geoelectric Field (1-Min 1D MT Screening, mV/km)",
         "caption": (
             f"Experimental 1D layered MT screening across 5 Egyptian geological provinces "
-            f"(driven by live INTERMAGNET {st_code}; yellow = EETC 500 kV corridor)."
+            f"(driven by live INTERMAGNET {st_code}; yellow = EETC 500 kV corridor; "
+            f"1D model — Red Sea/Med coasts may amplify E ~2x-5x)."
         ),
         "category": "terrestrial",
         "source": f"INTERMAGNET ({st_code}) + 1D MT Screening Model",

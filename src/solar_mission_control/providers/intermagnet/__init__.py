@@ -5,6 +5,7 @@ from solar_mission_control.providers.intermagnet.hapi import (
     REGIONAL_MAG_PRIORITY,
     fetch_regional_magnetometer,
     parse_hapi_xyz_csv,
+    parse_iaga2002_text,
 )
 
 __all__ = [
@@ -12,4 +13,5 @@ __all__ = [
     "REGIONAL_MAG_PRIORITY",
     "fetch_regional_magnetometer",
     "parse_hapi_xyz_csv",
+    "parse_iaga2002_text",
 ]
