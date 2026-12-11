@@ -37,6 +37,13 @@ from solar_mission_control.science.coupling import compute_magnetosphere_couplin
 from solar_mission_control.science.historical_analogs import find_nearest_storm_analog, find_storm_analogs
 from solar_mission_control.science.huxt_model import run_huxt_solar_wind
 from solar_mission_control.science.magnetopause import shue_magnetopause_standoff
+from solar_mission_control.science.operational_context import (
+    build_active_region_disc_data,
+    build_forecast_vs_observed_audit,
+    build_operational_read,
+    summarize_geo_electrons,
+    summarize_quiet_day_context,
+)
 from solar_mission_control.science.physics_nowcast import build_physics_nowcast_advisory
 from solar_mission_control.science.shock_analysis import detect_interplanetary_shock
 from solar_mission_control.storage.database import Database
@@ -506,6 +513,11 @@ class AssessmentCycle:
         mp_dict = shue_magnetopause_standoff(pdyn, bz).to_dict()
         shock_dict = detect_interplanetary_shock(obs_sw).to_dict()
         coup_dict = compute_magnetosphere_coupling(obs_sw, kp_val)
+        geo_electrons = summarize_geo_electrons(
+            acquired.electrons,
+            now,
+            max_age_seconds=self.config.risk.max_proton_age_seconds,
+        )
         phys_nowcast = build_physics_nowcast_advisory(
             obs_sw,
             coupling=coup_dict,
@@ -514,10 +526,29 @@ class AssessmentCycle:
             auroral=auroral_now,
             xray_flux_long=xr_val,
             proton_10mev=p10_val,
+            electron_2mev_pfu=geo_electrons.get("flux_2mev_pfu"),
             kp=kp_val,
             reference_time=now,
         )
         huxt_dict = run_huxt_solar_wind(obs_sw, reference_time=now)
+        ar_disc = build_active_region_disc_data(acquired.active_regions)
+        quiet_context = summarize_quiet_day_context(acquired.events, xr_val, now)
+        forecast_audit = build_forecast_vs_observed_audit(
+            acquired.kp, acquired.kp_forecasts, acquired.probabilities, acquired.events, now
+        )
+        operational_read = build_operational_read(
+            measurements=measurements,
+            l1_source=obs_sel.selected_source,
+            l1_reason=obs_sel.selection_reason,
+            ar_disc=ar_disc,
+            physics_nowcast=phys_nowcast,
+            cme_arrivals=cme_arrivals,
+            geo_electrons=geo_electrons,
+            swpc_alerts_active=alerts_cls.get("active") or (),
+            risk=risk,
+        )
+        l1_sparkline["lead_time_minutes"] = (phys_nowcast.get("propagation") or {}).get("lead_time_minutes")
+        l1_sparkline["l1_source"] = obs_sel.selected_source
 
         diagnostics = json_safe_value({
             "magnetopause": mp_dict,
@@ -526,6 +557,11 @@ class AssessmentCycle:
             "coupling": coup_dict,
             "physics_nowcast": phys_nowcast,
             "huxt_solar_wind": huxt_dict,
+            "geo_electrons": geo_electrons,
+            "operational_read": operational_read,
+            "quiet_context": quiet_context,
+            "forecast_audit": forecast_audit,
+            "active_region_disc": ar_disc,
             "storm_analog": find_nearest_storm_analog(kp_val, dst_val, sp),
             "storm_analogs": find_storm_analogs(kp_val, dst_val, sp, bz, top_n=3),
             "stereo_geometry": {

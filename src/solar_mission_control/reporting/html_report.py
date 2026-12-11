@@ -887,9 +887,11 @@ def _build_cme_ecliptic_payload(snap: Dict[str, Any], diag: Dict[str, Any], evs:
             "v0_kms": float(c["speed_kms"]) if is_finite_number(c.get("speed_kms")) else 450.0,
             "half_angle_deg": float(c["half_angle_deg"]) if is_finite_number(c.get("half_angle_deg")) else 30.0,
             "longitude_deg": float(c["longitude_deg"]) if is_finite_number(c.get("longitude_deg")) else 0.0,
+            "latitude_deg": float(c["latitude_deg"]) if is_finite_number(c.get("latitude_deg")) else 0.0,
             "is_earth_directed": True,
             "gamma_km_inv": 0.2e-7,
             "eta_utc": c.get("eta_utc"),
+            "uncertainty_hours": float(c["uncertainty_hours"]) if is_finite_number(c.get("uncertainty_hours")) else None,
             "method": c.get("method") or "Drag-based screening estimate",
         }
     for c in (raw_ev.get("cmes") or ()):
@@ -901,6 +903,8 @@ def _build_cme_ecliptic_payload(snap: Dict[str, Any], diag: Dict[str, Any], evs:
                 merged[cid]["half_angle_deg"] = float(c["half_angle_deg"])
             if is_finite_number(c.get("longitude_deg")):
                 merged[cid]["longitude_deg"] = float(c["longitude_deg"])
+            if is_finite_number(c.get("latitude_deg")):
+                merged[cid]["latitude_deg"] = float(c["latitude_deg"])
         elif len(merged) < 10:
             merged[cid] = {
                 "activity_id": cid,
@@ -908,9 +912,11 @@ def _build_cme_ecliptic_payload(snap: Dict[str, Any], diag: Dict[str, Any], evs:
                 "v0_kms": float(c["speed_kms"]) if is_finite_number(c.get("speed_kms")) else 400.0,
                 "half_angle_deg": float(c["half_angle_deg"]) if is_finite_number(c.get("half_angle_deg")) else 24.0,
                 "longitude_deg": float(c["longitude_deg"]) if is_finite_number(c.get("longitude_deg")) else 0.0,
+                "latitude_deg": float(c.get("latitude_deg")) if is_finite_number(c.get("latitude_deg")) else 0.0,
                 "is_earth_directed": bool(c.get("is_earth_directed")),
                 "gamma_km_inv": 0.2e-7,
                 "eta_utc": c.get("estimated_arrival"),
+                "uncertainty_hours": None,
                 "method": "Catalogued CME",
             }
     cmes_out = sorted(merged.values(), key=lambda x: str(x.get("start_time") or ""))[-8:]
@@ -1046,8 +1052,27 @@ def _render_events_section(snap: Dict[str, Any], diag: Dict[str, Any]) -> str:
                 f"<td>{_esc(p_c)} / {_esc(p_m)} / {_esc(p_x)}</td></tr>"
             )
         ar_rows = "".join(_ar_row(r) for r in regions[:8])
+        ar_disc_list = diag.get("active_region_disc") or []
+        ar_disc_widget = (
+            '<div id="ar-disc-card" class="ar-disc-layout">'
+            '<div class="ar-disc-canvas-box">'
+            '<div class="ar-disc-toolbar">'
+            '<strong>2D Heliographic AR Disc</strong>'
+            '<div class="ar-disc-btns">'
+            '<button id="ar-disc-grid-toggle" type="button" class="btn-pill" aria-pressed="true">Grid</button>'
+            '<button id="ar-disc-labels-toggle" type="button" class="btn-pill" aria-pressed="true">Labels</button>'
+            '</div></div>'
+            '<canvas id="ar-disc-canvas" width="280" height="280" aria-label="2D heliographic active region solar disc"></canvas>'
+            '</div>'
+            '<div id="ar-disc-detail" class="card ar-disc-detail"></div>'
+            '</div>'
+            if ar_disc_list
+            else ""
+        )
         ar_html = (
-            '<h3>NOAA Active Regions</h3><div class="table-wrap"><table class="events-table"><thead><tr>'
+            '<h3>NOAA Active Regions &amp; Solar Disc Map</h3>'
+            f'{ar_disc_widget}'
+            '<div class="table-wrap"><table class="events-table"><thead><tr>'
             '<th>Region</th><th>Location</th><th>Area</th><th>Magnetic Class</th><th>24h C / M / X Prob</th>'
             f'</tr></thead><tbody>{ar_rows}</tbody></table></div>'
         )
@@ -1137,10 +1162,57 @@ def _render_imagery_section(
         '<button type="button" class="filter-btn" data-filter="synoptic">Synoptic</button>'
         '<button type="button" class="filter-btn" data-filter="suvi">GOES SUVI</button>'
         '<button type="button" class="filter-btn" data-filter="goes">GOES T/EM</button>'
+        '<button type="button" class="filter-btn" data-filter="terrestrial">Terrestrial (GIC / D-RAP)</button>'
         '<button type="button" class="filter-btn" data-filter="lyra">LYRA</button>'
         '<button type="button" class="filter-btn" data-filter="psp">PSP</button>'
         '</div>'
     )
+
+    by_key_img = {p.key: p for p in imagery_plates}
+    deck_groups = [
+        ("SDO/AIA Wavelengths", [
+            ("193 A", "sdo_aia_193"), ("171 A", "sdo_aia_171"), ("304 A", "sdo_aia_304"), ("131 A", "sdo_aia_131"),
+        ]),
+        ("Coronagraphs (CME Viewpoints)", [
+            ("C2+C3", "lasco_c2_c3_composite"), ("C2 Diff", "lasco_c2_diff"), ("C2", "lasco_c2"), ("C3", "lasco_c3"), ("CCOR-1", "goes_ccor1"), ("COR2", "stereo_a_cor2"),
+        ]),
+        ("Solar Orbiter EUI", [
+            ("174 A", "solo_eui_fsi174"), ("304 A", "solo_eui_fsi304"),
+        ]),
+        ("Aurora & Terrestrial Impacts", [
+            ("OVATION N", "ovation_north"), ("OVATION S", "ovation_south"), ("Geoelectric", "geoelectric_us"), ("D-RAP HF", "drap_hf"),
+        ]),
+    ]
+    deck_cards: List[str] = []
+    for grp_title, tabs in deck_groups:
+        avail_tabs = [(lbl, by_key_img[k]) for lbl, k in tabs if k in by_key_img]
+        if not avail_tabs:
+            continue
+        first_lbl, first_p = avail_tabs[0]
+        tab_btns = "".join(
+            f'<button type="button" class="deck-tab-btn{" active" if idx == 0 else ""}" '
+            f'data-deck-target="{_esc(p.key)}" '
+            f'data-src="{_esc(p.relative_path)}" '
+            f'data-title="{_esc(p.title)}" '
+            f'data-meta="Obs: {_esc(p.observation_time_utc or "N/A")} | Source: {_esc(p.source or "Observatory")}" '
+            f'data-caption="{_esc(p.caption or "")}" '
+            f'aria-pressed="{"true" if idx == 0 else "false"}">{_esc(lbl)}</button>'
+            for idx, (lbl, p) in enumerate(avail_tabs)
+        )
+        deck_cards.append(
+            f'<article class="card deck-card">'
+            f'<div class="deck-card-head"><h3>{_esc(grp_title)}</h3><div class="deck-tabs">{tab_btns}</div></div>'
+            f'<div class="deck-img-wrap"><img class="deck-img" src="{_esc(first_p.relative_path)}" alt="{_esc(first_p.title)}" loading="lazy"></div>'
+            f'<div class="deck-foot">'
+            f'<strong class="deck-title">{_esc(first_p.title)}</strong>'
+            f'<div class="muted deck-meta">Obs: {_esc(first_p.observation_time_utc or "N/A")} | Source: {_esc(first_p.source or "Observatory")}</div>'
+            f'<p class="muted deck-caption">{_esc(first_p.caption or "")}</p>'
+            f'<button type="button" class="btn-pill open-image deck-open-btn" '
+            f'data-src="{_esc(first_p.relative_path)}" data-title="{_esc(first_p.title)}" '
+            f'data-meta="Obs: {_esc(first_p.observation_time_utc or "N/A")} | Source: {_esc(first_p.source or "Observatory")}">Enlarge</button>'
+            f'</div></article>'
+        )
+    deck_html = f'<div id="imagery-tabbed-deck" class="imagery-deck-grid">{"".join(deck_cards)}</div>' if deck_cards else ""
     cards = (
         f'<div class="plates-grid imagery-grid">{"".join(_render_plate_card(p, i, has_interactive=False) for i, p in enumerate(imagery_plates, 1))}</div>'
         if imagery_plates
@@ -1155,7 +1227,7 @@ def _render_imagery_section(
             for u in unavailable_plates
         )
         unavail_html = f'<div class="unavailable-grid">{u_cards}</div>'
-    return banner + filter_bar + cards + unavail_html
+    return banner + filter_bar + deck_html + cards + unavail_html
 
 
 def render_html_dashboard(
@@ -1265,6 +1337,17 @@ def render_html_dashboard(
             '<span class="badge">Insufficient evidence</span><p>Insufficient aligned archive for nowcast.</p></div>'
         )
 
+    fc_audit = diag.get("forecast_audit") or {}
+    if fc_audit.get("available"):
+        obs_fl = fc_audit.get("observed_flares_24h") or {}
+        p1d = fc_audit.get("forecast_prob_1d") or {}
+        fc_items.append(
+            f'<div class="card"><h3>24h Forecast vs. Observed Audit</h3>'
+            f'<p><strong>{_esc(fc_audit.get("summary"))}</strong></p>'
+            f'<p class="muted">24h Observed Flares: {int(obs_fl.get("C", 0))}C / {int(obs_fl.get("M", 0))}M / {int(obs_fl.get("X", 0))}X | '
+            f'NOAA 1d Prob: C {_esc(format_percent(p1d.get("c")))} / M {_esc(format_percent(p1d.get("m")))} / X {_esc(format_percent(p1d.get("x")))}</p></div>'
+        )
+
     mp = diag["magnetopause"]
     aur = diag["auroral"]
     coup = diag["coupling"]
@@ -1372,6 +1455,17 @@ def render_html_dashboard(
         huxt_line = "Unavailable"
         huxt_meta = str(huxt_ctx.get("reason") or "Awaiting L1 solar wind observations")
 
+    geo_el = diag.get("geo_electrons") or {}
+    if geo_el.get("available"):
+        geo_el_val = f"{format_number(geo_el.get('flux_2mev_pfu'), '.0f')} pfu"
+        geo_el_meta = (
+            f"24h Peak: {format_number(geo_el.get('max_24h_pfu'), '.0f')} pfu | "
+            f"Level: {geo_el.get('charging_level', 'NOMINAL')} (GOES-{geo_el.get('satellite', '?')})"
+        )
+    else:
+        geo_el_val = "Unavailable"
+        geo_el_meta = "GOES >=2 MeV electron feed unavailable (context-only)."
+
     diag_html = (
         f'<div class="card"><h3>Magnetopause Standoff (Shue 1998)</h3>'
         f'<div class="card-value">{_esc(format_number(mp.get("standoff_re"), ".2f"))} R_E</div>'
@@ -1410,7 +1504,26 @@ def render_html_dashboard(
         f'<p><strong>{_esc(huxt_line)}</strong></p>'
         f'<p class="muted">{_esc(huxt_meta)}</p>'
         f'<p class="muted">Owens et al. (2020) 2D upwind solver (30 R_sun &rarr; 1.2 AU) &middot; excluded from risk weights</p></div>'
+        f'<div class="card"><h3>GEO &gt;=2 MeV Electrons (Charging Watch)</h3>'
+        f'<div class="card-value">{_esc(geo_el_val)}</div>'
+        f'<p class="muted">{_esc(geo_el_meta)}</p>'
+        f'<p class="muted">NOAA SWPC ALTEF3 threshold (&ge;1,000 pfu) &middot; satellite internal-charging context only</p></div>'
+        f'<div class="card"><h3>Science &amp; Open-Source Credits</h3>'
+        f'<p><strong>CME-Forge</strong> (<a href="https://github.com/talwindersinghphd/CME-Forge" target="_blank" rel="noopener noreferrer">Talwinder Singh, MIT &copy; 2026</a>)</p>'
+        f'<p class="muted">Inspired our DBM uncertainty envelope, N-S meridional slice, and merged LASCO C2+C3 NRGF plate. Upstream: Johan von Forstner (<code>gcs_python</code>), NOAA SWPC PyCAT, Morgan et al. (2006) NRGF.</p>'
+        f'<p class="muted">UX inspiration: APMSS, HamDash, Ohio EMA / ArcGIS, SpaceWeatherLive.</p></div>'
     )
+    reading_guide_html = (
+        '<details class="reading-guide">'
+        '<summary>Understanding Space Weather Readings (Quick Operator Reference)</summary>'
+        '<div class="reading-guide-grid">'
+        '<div><strong>Solar Flares (R-Scale / X-Ray):</strong> B (&lt;1e-6), C (1e-6), M1+ (1e-5, R1 HF blackout), X1+ (1e-4, R3+ wide HF blackout).</div>'
+        '<div><strong>Protons vs. GEO Electrons:</strong> &ge;10 MeV protons drive polar-cap HF absorption (S1 &ge;10 pfu), whereas &ge;2 MeV electrons (&ge;1,000 pfu) drive GEO satellite internal dielectric charging.</div>'
+        '<div><strong>Solar Wind &amp; IMF Bz:</strong> Negative (southward) Bz opens Earth&rsquo;s magnetopause to reconnection; sustained Bz &le; -10 nT + V &ge; 500 km/s drives G2–G4 storms.</div>'
+        '<div><strong>Magnetopause (Shue r0) &amp; Dst:</strong> r0 &le; 6.6 R_E puts dayside GEO orbit near/outside the magnetosheath; Dst &le; -50 nT marks a moderate geomagnetic storm.</div>'
+        '</div></details>'
+    )
+    diag_html = diag_html + reading_guide_html
 
     l1_val = snap.get("l1_validation") or {}
     l1_sources = l1_val.get("sources") or {}
@@ -1543,6 +1656,37 @@ def render_html_dashboard(
     chart_data_payload = _extract_embedded_chart_data(snap, diag, evs)
     chart_data_json = json.dumps(chart_data_payload, ensure_ascii=False).replace("<", "\\u003c")
     cme_ecliptic_json = json.dumps(_build_cme_ecliptic_payload(snap, diag, evs), ensure_ascii=False).replace("<", "\\u003c")
+    ar_disc_json = json.dumps(diag.get("active_region_disc") or [], ensure_ascii=False).replace("<", "\\u003c")
+
+    op_read = diag.get("operational_read") or {}
+    quiet_ctx = diag.get("quiet_context") or {}
+    moon = quiet_ctx.get("moon_phase") or {}
+    last_mx = quiet_ctx.get("last_m_or_x_flare")
+    last_gst = quiet_ctx.get("last_g1_plus_storm")
+    op_bullets = "".join(f"<li>{_esc(b)}</li>" for b in (op_read.get("bullets") or ()))
+    moon_txt = f"{moon.get('phase_name', 'N/A')} ({moon.get('illumination_pct', '?')}%)" if moon else "N/A"
+    mx_txt = f"{last_mx.get('class_type')} ({str(last_mx.get('peak_time') or '')[:10]})" if isinstance(last_mx, dict) else "None in window"
+    gst_txt = f"Kp {format_number(last_gst.get('max_kp'), '.1f')} ({str(last_gst.get('start_time') or '')[:10]})" if isinstance(last_gst, dict) else "None in window"
+    el_pill_txt = (
+        f"{format_number(geo_el.get('flux_2mev_pfu'), '.0f')} pfu ({geo_el.get('charging_level', 'NOMINAL')})"
+        if geo_el.get("available")
+        else "N/A"
+    )
+    op_headline = op_read.get("headline") or f"{exec_sec['level']} ({exec_sec['score_display']})"
+    op_bullets_html = f'<ul class="op-read-list">{op_bullets}</ul>' if op_bullets else '<p class="muted">Situation briefing will populate from live telemetry.</p>'
+    operational_read_panel = (
+        f'<section id="operational-read-panel" class="panel op-read-panel" data-view-group="overview" aria-labelledby="op-read-heading">'
+        f'<div class="op-read-head"><h2 id="op-read-heading">Operational Read</h2>'
+        f'<span class="mono-pill">{_esc(op_headline)}</span></div>'
+        f'{op_bullets_html}'
+        f'<div class="context-pills">'
+        f'<span class="ctx-pill"><strong>Moon:</strong> {_esc(moon_txt)}</span>'
+        f'<span class="ctx-pill"><strong>HF D-Layer:</strong> {_esc(quiet_ctx.get("hf_d_layer_status") or "NORMAL")}</span>'
+        f'<span class="ctx-pill"><strong>GEO &ge;2 MeV e-:</strong> {_esc(el_pill_txt)}</span>'
+        f'<span class="ctx-pill"><strong>Last M/X Flare:</strong> {_esc(mx_txt)}</span>'
+        f'<span class="ctx-pill"><strong>Last G1+ Storm:</strong> {_esc(gst_txt)}</span>'
+        f'</div></section>'
+    )
 
     live_chart_block = (
         '<div class="live-chart-card">'
@@ -1566,6 +1710,8 @@ def render_html_dashboard(
         '<label class="ecliptic-slider-wrap" for="ecliptic-slider"><span>Offset (h)</span>'
         '<input id="ecliptic-slider" type="range" min="-48" max="96" step="0.5" value="0"></label>'
         '<button id="ecliptic-speed-btn" type="button" class="btn-pill">3x</button>'
+        '<button id="ecliptic-ensemble-btn" type="button" class="btn-pill">Ensemble: ON</button>'
+        '<button id="ecliptic-cone-btn" type="button" class="btn-pill">Front: GCS Cone</button>'
         '<span id="ecliptic-status-line" class="muted ecliptic-status">Initializing ecliptic propagation...</span>'
         '</div>'
         '</div>'
@@ -1720,6 +1866,7 @@ def render_html_dashboard(
         header_rebuild_link=header_rebuild_link,
         kpi_ribbon_html=kpi_ribbon_html,
         forecast_quick_strip_html=forecast_quick_strip_html,
+        operational_read_panel=operational_read_panel,
         solar_quickview_strip=solar_quickview_strip,
         risk_class=_esc(risk_class),
         risk_level=_esc(risk_level),
@@ -1752,6 +1899,7 @@ def render_html_dashboard(
         static_telemetry_json=static_telemetry_json,
         chart_data_json=chart_data_json,
         cme_ecliptic_json=cme_ecliptic_json,
+        ar_disc_json=ar_disc_json,
         run_id=_esc(snap.get("run_id")),
         publication_id=_esc(publication_id or ""),
         help_kpi_ribbon=_help_btn("kpi_ribbon", "Live Space Weather Telemetry Ribbon"),

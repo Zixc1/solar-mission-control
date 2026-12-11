@@ -707,10 +707,14 @@
           c.lineTo(box.x + box.w, y0);
           c.stroke();
           drawLineSeries(c, pts2, xFn, yFn, pan.col2, 1.1, false, null, 0, gapMs);
-          // Fill strictly southward Bz < 0 in crimson
+          // Fill northward Bz > 0 in emerald and southward Bz < 0 in crimson
+          const northPts = pts1.map(function (p) {
+            return { x: p.x, y: validNum(p.y) && p.y > 0 ? p.y : null };
+          });
           const southPts = pts1.map(function (p) {
             return { x: p.x, y: validNum(p.y) && p.y < 0 ? p.y : null };
           });
+          drawLineSeries(c, northPts, xFn, yFn, "#10b981", 0.1, false, y0, 0.18, null);
           drawLineSeries(c, southPts, xFn, yFn, "#ef4444", 0.1, false, y0, 0.28, null);
           drawLineSeries(c, pts1, xFn, yFn, pan.col, 1.6, false, null, 0, gapMs);
         } else {
@@ -744,6 +748,33 @@
 
       const firstBox = state.plotAreas[0];
       const lastBox = state.plotAreas[state.plotAreas.length - 1];
+      // Vertical ballistic "Earth" arrival marker across all visible L1 panels
+      const staticEl = document.getElementById("smc-static-telemetry");
+      if (staticEl && firstBox && lastBox) {
+        try {
+          const stMeta = JSON.parse(staticEl.textContent || "{}");
+          const leadMin = Number(stMeta.lead_time_minutes);
+          if (Number.isFinite(leadMin) && leadMin > 0 && indexed.length) {
+            const tEarth = indexed[indexed.length - 1].x - leadMin * 60000;
+            if (tEarth >= tMin && tEarth <= tMax) {
+              const ex = xFn(tEarth);
+              c.save();
+              c.strokeStyle = "#f59e0b";
+              c.lineWidth = 1.3;
+              c.setLineDash([5, 4]);
+              c.beginPath();
+              c.moveTo(ex, firstBox.y);
+              c.lineTo(ex, lastBox.y + lastBox.h);
+              c.stroke();
+              c.fillStyle = "#f59e0b";
+              c.font = "700 10px ui-monospace, monospace";
+              c.textAlign = ex > firstBox.x + firstBox.w * 0.78 ? "right" : "left";
+              c.fillText("Earth (~" + Math.round(leadMin) + "m)", ex + (ex > firstBox.x + firstBox.w * 0.78 ? -4 : 4), firstBox.y + 13);
+              c.restore();
+            }
+          }
+        } catch (_) {}
+      }
       if (state.hoverX !== null && state.hoverX >= firstBox.x && state.hoverX <= firstBox.x + firstBox.w) {
         const hoverMs = tMin + ((state.hoverX - firstBox.x) / firstBox.w) * (tMax - tMin);
         const snap = nearestTimePoint(indexed, hoverMs);
@@ -1049,6 +1080,23 @@
       const yDst = function (v) { return box2.y + ((dDom[1] - v) / (dDom[1] - dDom[0])) * box2.h; };
       drawYAxis(c, box2, dDom[0], dDom[1], T, function (v) { return Math.round(v) + ""; }, false, 3);
       drawNiceTimeTicks(c, box2, tMin, tMax, T, false);
+      // Shaded Moderate (-50..-100 nT) and Intense (<-100 nT) Dst storm bands
+      if (dDom[0] < -50) {
+        const yModTop = yDst(Math.min(dDom[1], -50));
+        const yModBot = yDst(Math.max(dDom[0], -100));
+        if (yModBot > yModTop) {
+          c.fillStyle = "rgba(249, 115, 22, 0.13)";
+          c.fillRect(box2.x, yModTop, box2.w, yModBot - yModTop);
+        }
+      }
+      if (dDom[0] < -100) {
+        const yIntTop = yDst(Math.min(dDom[1], -100));
+        const yIntBot = box2.y + box2.h;
+        if (yIntBot > yIntTop) {
+          c.fillStyle = "rgba(239, 68, 68, 0.16)";
+          c.fillRect(box2.x, yIntTop, box2.w, yIntBot - yIntTop);
+        }
+      }
       [[-30, "#eab308", "weak"], [-50, "#f97316", "moderate"], [-100, "#ef4444", "intense"], [-250, "#b91c1c", "super"]].forEach(function (st) {
         if (st[0] >= dDom[0] && st[0] <= dDom[1]) {
           const py = yDst(st[0]);
@@ -1069,6 +1117,24 @@
       });
       if (!state.hidden.dst) {
         drawLineSeries(c, dstPts, xFn, yDst, "#38bdf8", 1.9, false, yDst(0), 0.15);
+      }
+      // Vertical "NOW" marker spanning Kp & Dst
+      const nowMs = parseMs(document.body && document.body.dataset ? document.body.dataset.generated : "");
+      if (Number.isFinite(nowMs) && nowMs >= tMin && nowMs <= tMax) {
+        const nx = xFn(nowMs);
+        c.save();
+        c.strokeStyle = "#38bdf8";
+        c.lineWidth = 1.2;
+        c.setLineDash([4, 3]);
+        c.beginPath();
+        c.moveTo(nx, box1.y);
+        c.lineTo(nx, box2.y + box2.h);
+        c.stroke();
+        c.fillStyle = "#38bdf8";
+        c.font = "700 9.5px ui-monospace, monospace";
+        c.textAlign = "left";
+        c.fillText("NOW", nx + 4, box1.y + 12);
+        c.restore();
       }
       c.fillStyle = T.ink;
       c.font = "600 10.5px system-ui, sans-serif";

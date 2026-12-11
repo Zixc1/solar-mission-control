@@ -203,6 +203,7 @@ def build_physics_nowcast_advisory(
     auroral: Dict[str, Any],
     xray_flux_long: Optional[float] = None,
     proton_10mev: Optional[float] = None,
+    electron_2mev_pfu: Optional[float] = None,
     kp: Optional[float] = None,
     reference_time: Optional[datetime] = None,
 ) -> Dict[str, Any]:
@@ -238,16 +239,24 @@ def build_physics_nowcast_advisory(
     else:
         incoming = "nominal"
 
-    geo_level = "WATCH" if mp_triggered else ("UNKNOWN" if not fresh else "NOMINAL")
-    geo_msg = (
-        f"Subsolar compression screen triggered (r0={mp_watch.get('current_r0_re')} R_E <= 6.6 R_E); check spacecraft local time."
-        if mp_triggered
-        else (
+    el_watch = bool(is_finite_number(electron_2mev_pfu) and float(electron_2mev_pfu) >= 1000.0)
+    geo_level = "WATCH" if (mp_triggered or el_watch) else ("UNKNOWN" if not fresh else "NOMINAL")
+    geo_parts: List[str] = []
+    if mp_triggered:
+        geo_parts.append(
+            f"Subsolar compression screen triggered (r0={mp_watch.get('current_r0_re')} R_E <= 6.6 R_E); check spacecraft local time."
+        )
+    else:
+        geo_parts.append(
             f"Subsolar compression screen not triggered (r0={magnetopause.get('standoff_re') or 'N/A'} R_E)."
             if fresh
             else "L1 feed stale/unavailable; fresh GEO compression watch suppressed."
         )
-    )
+    if el_watch:
+        geo_parts.append(
+            f"Internal dielectric charging watch: GOES >=2 MeV electron flux = {float(electron_2mev_pfu):.0f} pfu (>= 1000 pfu)."
+        )
+    geo_msg = " ".join(geo_parts)
 
     dbz_dt = coupling.get("dbz_dt_nt_per_min") or 0.0
     grid_watch = bool(fresh and (shock_detected or incoming in ("strongly_coupled", "compressed") or float(dbz_dt) >= 1.0))

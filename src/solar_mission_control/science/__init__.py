@@ -18,6 +18,15 @@ from solar_mission_control.science.historical_analogs import (
 )
 from solar_mission_control.science.huxt_model import run_huxt_solar_wind
 from solar_mission_control.science.magnetopause import MagnetopauseResult, shue_magnetopause_standoff
+from solar_mission_control.science.operational_context import (
+    build_active_region_disc_data,
+    build_forecast_vs_observed_audit,
+    build_operational_read,
+    compute_moon_phase,
+    parse_heliographic_location,
+    summarize_geo_electrons,
+    summarize_quiet_day_context,
+)
 from solar_mission_control.science.physics_nowcast import build_physics_nowcast_advisory, propagate_l1_to_earth
 from solar_mission_control.science.shock_analysis import ShockDetection, detect_interplanetary_shock, magnetic_coplanarity
 
@@ -26,8 +35,15 @@ __all__ = [
     "CMEGeometryScreening",
     "MagnetopauseResult",
     "ShockDetection",
+    "build_active_region_disc_data",
+    "build_forecast_vs_observed_audit",
+    "build_operational_read",
     "build_physics_nowcast_advisory",
+    "compute_moon_phase",
+    "parse_heliographic_location",
     "propagate_l1_to_earth",
+    "summarize_geo_electrons",
+    "summarize_quiet_day_context",
     "compute_magnetosphere_coupling",
     "dawn_dusk_electric_field_mv_m",
     "dbm_radius_au",

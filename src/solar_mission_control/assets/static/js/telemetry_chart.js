@@ -20,6 +20,8 @@ window.SMCCharts = {
   let bz = [];
   let bt = [];
   let density = [];
+  let leadTimeMin = null;
+  let l1Source = "L1";
   if (dataEl) {
     try {
       const parsed = JSON.parse(dataEl.textContent || "{}");
@@ -29,6 +31,10 @@ window.SMCCharts = {
       bz = Array.isArray(parsed.bz) ? parsed.bz : [];
       bt = Array.isArray(parsed.bt) ? parsed.bt : [];
       density = Array.isArray(parsed.density) ? parsed.density : [];
+      if (typeof parsed.lead_time_minutes === "number" && Number.isFinite(parsed.lead_time_minutes)) {
+        leadTimeMin = parsed.lead_time_minutes;
+      }
+      if (parsed.l1_source) l1Source = String(parsed.l1_source);
     } catch (_) {}
   }
 
@@ -116,8 +122,82 @@ window.SMCCharts = {
       c.stroke();
     }
 
+    // Zero-line + green (Bz>0) / crimson (Bz<0) threshold shading
+    const yZeroBz = yAt(0, -ba, ba);
+    c.save();
+    c.strokeStyle = dark ? "rgba(148, 163, 184, 0.45)" : "rgba(100, 116, 139, 0.45)";
+    c.setLineDash([3, 3]);
+    c.beginPath();
+    c.moveTo(P.l, yZeroBz);
+    c.lineTo(W - P.r, yZeroBz);
+    c.stroke();
+    c.restore();
+
+    function fillBzSide(isSouth, fillStyle) {
+      c.save();
+      c.fillStyle = fillStyle;
+      c.beginPath();
+      let openSeg = false;
+      let lastX = P.l;
+      for (let i = 0; i < bz.length; i++) {
+        const v = bz[i];
+        const match = validNum(v) && (isSouth ? v < 0 : v > 0);
+        if (!match) {
+          if (openSeg) {
+            c.lineTo(lastX, yZeroBz);
+            c.closePath();
+            c.fill();
+            c.beginPath();
+            openSeg = false;
+          }
+          continue;
+        }
+        const x = xAt(i);
+        const y = yAt(v, -ba, ba);
+        if (!openSeg) {
+          c.moveTo(x, yZeroBz);
+          c.lineTo(x, y);
+          openSeg = true;
+        } else {
+          c.lineTo(x, y);
+        }
+        lastX = x;
+      }
+      if (openSeg) {
+        c.lineTo(lastX, yZeroBz);
+        c.closePath();
+        c.fill();
+      }
+      c.restore();
+    }
+    fillBzSide(false, "rgba(16, 185, 129, 0.16)");
+    fillBzSide(true, "rgba(239, 68, 68, 0.22)");
+
     drawLine(speed, "#22d3ee", s0, s1);
     drawLine(bz, "#ef4444", -ba, ba);
+
+    // Ballistic Earth-arrival marker (~t_latest - leadTimeMin)
+    if (leadTimeMin !== null && timestamps.length >= 2) {
+      const tFirst = Date.parse(timestamps[0] || "");
+      const tLast = Date.parse(timestamps[timestamps.length - 1] || "");
+      const tEarth = tLast - leadTimeMin * 60000;
+      if (Number.isFinite(tFirst) && Number.isFinite(tLast) && tLast > tFirst && tEarth >= tFirst && tEarth <= tLast) {
+        const ex = P.l + ((tEarth - tFirst) / (tLast - tFirst)) * w;
+        c.save();
+        c.strokeStyle = "#f59e0b";
+        c.lineWidth = 1.4;
+        c.setLineDash([5, 4]);
+        c.beginPath();
+        c.moveTo(ex, P.t);
+        c.lineTo(ex, H - P.b);
+        c.stroke();
+        c.fillStyle = "#f59e0b";
+        c.font = "700 10px ui-monospace, monospace";
+        c.textAlign = ex > P.l + w * 0.72 ? "right" : "left";
+        c.fillText("Earth (~" + Math.round(leadTimeMin) + "m " + l1Source + ")", ex + (ex > P.l + w * 0.72 ? -5 : 5), P.t + 24);
+        c.restore();
+      }
+    }
 
     c.fillStyle = ink;
     c.textAlign = "center";

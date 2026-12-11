@@ -31,6 +31,7 @@
         </button>
         <button id="fullscreen-toggle" type="button" class="btn-pill" aria-pressed="false" aria-label="Toggle fullscreen monitor view">Fullscreen</button>
         <button id="theme-toggle" type="button" class="btn-pill" aria-label="Toggle color theme">Light theme</button>
+        <button id="contrast-toggle" type="button" class="btn-pill" aria-pressed="false" aria-label="Toggle colorblind-safe high-contrast palette">High Contrast</button>
         <button id="refresh-now" type="button" class="btn-pill" aria-label="Force check and reload latest published snapshot" title="Check for a newer published snapshot and bypass browser cache">Force Refresh</button>
         {header_rebuild_link}
         <div class="risk-pill status-{risk_class}">{risk_level} &nbsp; {risk_score_display}</div>
@@ -42,6 +43,7 @@
   <nav class="nav-shell" aria-label="Dashboard views">
     <div class="nav-inner view-tabs" role="tablist" aria-label="Dashboard views">
       <button type="button" class="view-tab-btn active" role="tab" aria-selected="true" data-tab="overview">Overview</button>
+      <button type="button" class="view-tab-btn" role="tab" aria-selected="false" data-tab="wall">Situation Room</button>
       <button type="button" class="view-tab-btn" role="tab" aria-selected="false" data-tab="imagery">Solar Imagery</button>
       <button type="button" class="view-tab-btn" role="tab" aria-selected="false" data-tab="forecast">Forecast &amp; CMEs</button>
       <button type="button" class="view-tab-btn" role="tab" aria-selected="false" data-tab="solar-wind">Solar Wind</button>
@@ -64,6 +66,8 @@
       <div class="kpi-grid">{kpi_ribbon_html}</div>
       {forecast_quick_strip_html}
     </section>
+
+    {operational_read_panel}
 
     {solar_quickview_strip}
 
@@ -270,15 +274,18 @@
 
   <footer role="contentinfo" class="footer">
     <p><strong>Solar Mission Control 6.2</strong> | Run ID: <code>{run_id}</code> | Author: Ahmed.A.E (<a href="mailto:ahmed.abdo@science.tanta.edu.eg">ahmed.abdo@science.tanta.edu.eg</a>) | Always verify critical decisions with official NOAA SWPC / NASA CCMC advisories.</p>
+    <p class="muted">Science &amp; Open-Source Credits: CME ensemble &amp; merged LASCO C2+C3 NRGF concepts inspired by <strong>Dr. Talwinder Singh</strong> (<a href="https://github.com/talwindersinghphd/CME-Forge" target="_blank" rel="noopener noreferrer">CME-Forge</a>, MIT &copy; 2026), Johan von Forstner (<code>gcs_python</code>), NOAA SWPC PyCAT, and Morgan, Habbal &amp; Woo (2006). Telemetry &amp; imagery: NOAA SWPC, NASA DONKI/SDO/SOHO/STEREO, ESA Solar Orbiter, Kyoto WDC &amp; USGS.</p>
   </footer>
   <script id="smc-static-telemetry" type="application/json">{static_telemetry_json}</script>
   <script id="smc-chart-data" type="application/json">{chart_data_json}</script>
   <script id="smc-cme-ecliptic" type="application/json">{cme_ecliptic_json}</script>
+  <script id="smc-ar-disc" type="application/json">{ar_disc_json}</script>
   <script src="{asset_prefix}static/js/sse_client.js" defer></script>
   <script src="{asset_prefix}static/js/provenance.js" defer></script>
   <script src="{asset_prefix}static/js/theme.js" defer></script>
   <script src="{asset_prefix}static/js/telemetry_chart.js" defer></script>
   <script src="{asset_prefix}static/js/interactive_charts.js" defer></script>
+  <script src="{asset_prefix}static/js/ar_disc.js" defer></script>
   <script src="{asset_prefix}static/js/cme_ecliptic.js" defer></script>
   <script src="{asset_prefix}static/js/help_system.js" defer></script>
   <script src="{asset_prefix}static/js/live_monitor.js" defer></script>

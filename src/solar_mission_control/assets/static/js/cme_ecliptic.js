@@ -1,4 +1,5 @@
-/* Top-View Heliocentric Ecliptic DBM CME Propagation & HUXt Ambient Wind Animator. */
+/* Top-View Heliocentric Ecliptic + Side-View Meridional CME Animator (DBM Ensemble + HUXt Ambient Wind).
+ * Ensemble & rounded GCS/cone front visualization inspired by CME-Forge (Talwinder Singh, MIT) & NOAA PyCAT. */
 (function () {
   "use strict";
   if (typeof document === "undefined" || typeof window === "undefined") return;
@@ -24,6 +25,8 @@
   const nowBtn = document.getElementById("ecliptic-now-btn");
   const slider = document.getElementById("ecliptic-slider");
   const speedBtn = document.getElementById("ecliptic-speed-btn");
+  const ensBtn = document.getElementById("ecliptic-ensemble-btn");
+  const coneBtn = document.getElementById("ecliptic-cone-btn");
   const timeReadout = document.getElementById("ecliptic-time-readout");
   const statusLine = document.getElementById("ecliptic-status-line");
 
@@ -40,7 +43,9 @@
 
   let offsetHours = 0;
   let playing = true;
-  let speedMult = 3; // simulated hours per second
+  let speedMult = 3;
+  let showEnsemble = true;
+  let useGcsCone = true;
   let lastFrameTs = null;
 
   function dbmRadiusAU(tHours, v0, w, gamma) {
@@ -65,10 +70,47 @@
     return "rgba(56, 189, 248, 0.35)";
   }
 
+  function traceConePath(ctx, cx, cy, rPx, centerAngRad, halfRad, gcsMode) {
+    ctx.beginPath();
+    ctx.moveTo(cx, cy);
+    if (!gcsMode) {
+      ctx.arc(cx, cy, rPx, -(centerAngRad + halfRad), -(centerAngRad - halfRad));
+      ctx.closePath();
+      return;
+    }
+    // Rounded GCS / Bernoulli-lemniscate-style nose (cosine taper from apex to flanks)
+    const steps = 22;
+    for (let i = 0; i <= steps; i++) {
+      const f = -1 + (2 * i) / steps;
+      const a = centerAngRad + f * halfRad;
+      const rMod = rPx * (0.78 + 0.22 * Math.cos(f * Math.PI * 0.5));
+      ctx.lineTo(cx + rMod * Math.cos(a), cy - rMod * Math.sin(a));
+    }
+    ctx.closePath();
+  }
+
+  function traceConeFront(ctx, cx, cy, rPx, centerAngRad, halfRad, gcsMode) {
+    ctx.beginPath();
+    if (!gcsMode) {
+      ctx.arc(cx, cy, rPx, -(centerAngRad + halfRad), -(centerAngRad - halfRad));
+      return;
+    }
+    const steps = 22;
+    for (let i = 0; i <= steps; i++) {
+      const f = -1 + (2 * i) / steps;
+      const a = centerAngRad + f * halfRad;
+      const rMod = rPx * (0.78 + 0.22 * Math.cos(f * Math.PI * 0.5));
+      const px = cx + rMod * Math.cos(a);
+      const py = cy - rMod * Math.sin(a);
+      if (i === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    }
+  }
+
   function drawFrame() {
     const rect = canvas.getBoundingClientRect();
-    const cssW = Math.max(320, Math.round(rect.width || 860));
-    const cssH = Math.max(260, Math.round(rect.height || 400));
+    const cssW = Math.max(320, Math.round(rect.width || 880));
+    const cssH = Math.max(280, Math.round(rect.height || 420));
     const dpr = Math.min(2, window.devicePixelRatio || 1);
     if (canvas.width !== Math.round(cssW * dpr) || canvas.height !== Math.round(cssH * dpr)) {
       canvas.width = Math.round(cssW * dpr);
@@ -79,17 +121,18 @@
     if (!ctx) return;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-    // Space background
     ctx.fillStyle = "#050b14";
     ctx.fillRect(0, 0, cssW, cssH);
 
-    const cx = cssW * 0.47;
+    const splitSide = cssW >= 560;
+    const eclW = splitSide ? Math.round(cssW * 0.65) : cssW;
+    const cx = eclW * 0.48;
     const cy = cssH * 0.52;
     const maxAU = 1.32;
-    const scalePx = Math.min(cssW * 0.41, cssH * 0.43) / maxAU;
+    const scalePx = Math.min(eclW * 0.41, cssH * 0.42) / maxAU;
     const simMs = refMs + offsetHours * 3600000;
 
-    // Polar AU rings
+    // 1. Ecliptic Polar AU Rings
     [0.5, 1.0, 1.25].forEach(function (au) {
       ctx.beginPath();
       ctx.arc(cx, cy, au * scalePx, 0, Math.PI * 2);
@@ -114,7 +157,7 @@
 
     // HUXt Parker spiral ambient wind streamlines (12 arms)
     const nArms = 12;
-    const rotPhase = ((offsetHours * 3600) * OMEGA_SOLAR);
+    const rotPhase = (offsetHours * 3600) * OMEGA_SOLAR;
     for (let i = 0; i < nArms; i++) {
       const basePhi = (i / nArms) * Math.PI * 2 + rotPhase;
       const ringIdx = ringSpeeds.length ? Math.floor((i / nArms) * ringSpeeds.length) % ringSpeeds.length : -1;
@@ -130,52 +173,76 @@
         else ctx.lineTo(px, py);
       }
       ctx.strokeStyle = speedColor(vArm);
-      ctx.lineWidth = 1.25;
+      ctx.lineWidth = 1.2;
       ctx.stroke();
     }
 
-    // Active / recent CME cones via DBM R(t)
+    // Active / recent CME cones via DBM R(t) + Uncertainty Ensemble Envelope
     let activeCount = 0;
     let earthHitCount = 0;
+    const activeList = [];
     cmes.forEach(function (cme) {
       const t0Ms = Date.parse(cme.start_time || "");
       if (!Number.isFinite(t0Ms)) return;
       const dtH = (simMs - t0Ms) / 3600000;
       if (dtH < 0) return;
-      const rAU = dbmRadiusAU(dtH, cme.v0_kms, ambientW, cme.gamma_km_inv);
-      if (rAU > 1.38) return;
+      const v0 = Number(cme.v0_kms) || 450;
+      const rAU = dbmRadiusAU(dtH, v0, ambientW, cme.gamma_km_inv);
+      const rFast = dbmRadiusAU(dtH, v0 * 1.15, ambientW, 0.1e-7);
+      const rSlow = dbmRadiusAU(dtH, Math.max(200, v0 * 0.85), ambientW, 0.35e-7);
+      if (rSlow > 1.38) return;
       activeCount++;
 
       const lonRad = ((Number(cme.longitude_deg) || 0) * Math.PI) / 180;
+      const latRad = ((Number(cme.latitude_deg) || 0) * Math.PI) / 180;
       const halfRad = (Math.max(10, Math.min(75, Number(cme.half_angle_deg) || 28)) * Math.PI) / 180;
       const isEarth = !!cme.is_earth_directed;
-      if (isEarth && rAU >= 0.94 && rAU <= 1.06) earthHitCount++;
+      if (isEarth && rFast >= 0.94 && rSlow <= 1.06) earthHitCount++;
+      activeList.push({ cme: cme, rAU: rAU, rFast: rFast, rSlow: rSlow, lonRad: lonRad, latRad: latRad, halfRad: halfRad, isEarth: isEarth });
 
-      // Cone sector
-      ctx.beginPath();
-      ctx.moveTo(cx, cy);
-      ctx.arc(cx, cy, rAU * scalePx, -(lonRad + halfRad), -(lonRad - halfRad));
-      ctx.closePath();
-      ctx.fillStyle = isEarth ? "rgba(245, 158, 11, 0.16)" : "rgba(56, 189, 248, 0.11)";
+      // Shaded DBM uncertainty ensemble envelope
+      if (showEnsemble) {
+        const ensHalf = Math.min(Math.PI * 0.45, halfRad + 0.09);
+        ctx.beginPath();
+        for (let i = 0; i <= 20; i++) {
+          const f = -1 + (2 * i) / 20;
+          const a = lonRad + f * ensHalf;
+          const rm = rFast * scalePx * (useGcsCone ? (0.78 + 0.22 * Math.cos(f * Math.PI * 0.5)) : 1);
+          const px = cx + rm * Math.cos(a);
+          const py = cy - rm * Math.sin(a);
+          if (i === 0) ctx.moveTo(px, py);
+          else ctx.lineTo(px, py);
+        }
+        for (let i = 20; i >= 0; i--) {
+          const f = -1 + (2 * i) / 20;
+          const a = lonRad + f * ensHalf;
+          const rm = rSlow * scalePx * (useGcsCone ? (0.78 + 0.22 * Math.cos(f * Math.PI * 0.5)) : 1);
+          ctx.lineTo(cx + rm * Math.cos(a), cy - rm * Math.sin(a));
+        }
+        ctx.closePath();
+        ctx.fillStyle = isEarth ? "rgba(245, 158, 11, 0.18)" : "rgba(56, 189, 248, 0.14)";
+        ctx.fill();
+      }
+
+      // Nominal CME cone
+      traceConePath(ctx, cx, cy, rAU * scalePx, lonRad, halfRad, useGcsCone);
+      ctx.fillStyle = isEarth ? "rgba(245, 158, 11, 0.14)" : "rgba(56, 189, 248, 0.09)";
       ctx.fill();
 
-      // Glowing CME leading edge arc
-      ctx.beginPath();
-      ctx.arc(cx, cy, rAU * scalePx, -(lonRad + halfRad), -(lonRad - halfRad));
+      traceConeFront(ctx, cx, cy, rAU * scalePx, lonRad, halfRad, useGcsCone);
       ctx.strokeStyle = isEarth ? "#f59e0b" : "#38bdf8";
-      ctx.lineWidth = isEarth ? 2.6 : 1.8;
+      ctx.lineWidth = isEarth ? 2.4 : 1.7;
       ctx.stroke();
 
-      // Label at CME nose
       const lx = cx + (rAU * scalePx + 8) * Math.cos(lonRad);
       const ly = cy - (rAU * scalePx + 8) * Math.sin(lonRad);
       ctx.fillStyle = isEarth ? "#fde68a" : "#bae6fd";
       ctx.font = "10px ui-monospace, monospace";
       ctx.textAlign = Math.cos(lonRad) >= 0 ? "left" : "right";
-      ctx.fillText(Math.round(cme.v0_kms) + " km/s", lx, ly + 3);
+      ctx.fillText(Math.round(v0) + " km/s", lx, ly + 3);
     });
 
-    // Sun at center
+    // Sun & Earth & STEREO-A
     const sunGrad = ctx.createRadialGradient(cx, cy, 2, cx, cy, 16);
     sunGrad.addColorStop(0, "#fef08a");
     sunGrad.addColorStop(0.5, "#f59e0b");
@@ -189,7 +256,6 @@
     ctx.arc(cx, cy, 6.5, 0, Math.PI * 2);
     ctx.fill();
 
-    // Earth at (1.0 AU, 0 deg)
     const ex = cx + 1.0 * scalePx;
     const ey = cy;
     if (earthHitCount > 0) {
@@ -208,7 +274,6 @@
     ctx.textAlign = "left";
     ctx.fillText("Earth", ex + 10, ey + 4);
 
-    // STEREO-A at (0.96 AU, stereoLonDeg)
     const stRad = (stereoLonDeg * Math.PI) / 180;
     const sx = cx + 0.96 * scalePx * Math.cos(stRad);
     const sy = cy - 0.96 * scalePx * Math.sin(stRad);
@@ -218,24 +283,88 @@
     ctx.fill();
     ctx.fillStyle = "#e9d5ff";
     ctx.font = "10.5px ui-monospace, monospace";
-    ctx.textAlign = "left";
     ctx.fillText("STEREO-A", sx + 8, sy + 3);
 
-    // Legend box
-    ctx.fillStyle = "rgba(15, 23, 42, 0.85)";
-    ctx.fillRect(10, 10, 210, 74);
+    // 2. Side-View Meridional N-S Cross-Section (Right Panel)
+    if (splitSide) {
+      const mX0 = eclW + 8;
+      const mW = cssW - mX0 - 10;
+      ctx.strokeStyle = "rgba(148, 163, 184, 0.25)";
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(eclW, 12);
+      ctx.lineTo(eclW, cssH - 12);
+      ctx.stroke();
+
+      const mSunX = mX0 + 26;
+      const mSunY = cssH * 0.52;
+      const mScale = Math.min((mW - 58) / 1.18, (cssH * 0.42) / 0.85);
+
+      ctx.fillStyle = "#cbd5e1";
+      ctx.font = "700 10.5px ui-monospace, monospace";
+      ctx.textAlign = "left";
+      ctx.fillText("MERIDIONAL N-S SLICE (LATITUDE)", mX0 + 6, 20);
+
+      // Ecliptic plane line
+      ctx.strokeStyle = "rgba(148, 163, 184, 0.28)";
+      ctx.setLineDash([4, 4]);
+      ctx.beginPath();
+      ctx.moveTo(mSunX, mSunY);
+      ctx.lineTo(mSunX + 1.15 * mScale, mSunY);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      // 1 AU vertical arc
+      ctx.strokeStyle = "rgba(56, 189, 248, 0.32)";
+      ctx.beginPath();
+      ctx.arc(mSunX, mSunY, 1.0 * mScale, -Math.PI * 0.42, Math.PI * 0.42);
+      ctx.stroke();
+
+      // Plot CMEs in N-S meridional projection (front hemisphere projection)
+      activeList.forEach(function (item) {
+        const rProj = item.rAU * Math.max(0.25, Math.cos(item.lonRad * 0.5));
+        traceConePath(ctx, mSunX, mSunY, rProj * mScale, item.latRad, item.halfRad, useGcsCone);
+        ctx.fillStyle = item.isEarth ? "rgba(245, 158, 11, 0.18)" : "rgba(56, 189, 248, 0.12)";
+        ctx.fill();
+        traceConeFront(ctx, mSunX, mSunY, rProj * mScale, item.latRad, item.halfRad, useGcsCone);
+        ctx.strokeStyle = item.isEarth ? "#f59e0b" : "#38bdf8";
+        ctx.lineWidth = 2;
+        ctx.stroke();
+      });
+
+      // Sun & Earth on meridional plane
+      ctx.fillStyle = "#fde047";
+      ctx.beginPath();
+      ctx.arc(mSunX, mSunY, 5.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = "#38bdf8";
+      ctx.beginPath();
+      ctx.arc(mSunX + 1.0 * mScale, mSunY, 5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = "#f8fafc";
+      ctx.font = "10px ui-monospace, monospace";
+      ctx.fillText("Earth (0°)", mSunX + 1.0 * mScale - 24, mSunY + 16);
+      ctx.fillStyle = "#94a3b8";
+      ctx.fillText("N (+Lat)", mX0 + 6, 36);
+      ctx.fillText("S (-Lat)", mX0 + 6, cssH - 14);
+    }
+
+    // Legend box (top-left of ecliptic)
+    ctx.fillStyle = "rgba(15, 23, 42, 0.86)";
+    ctx.fillRect(10, 10, 224, 88);
     ctx.strokeStyle = "rgba(148, 163, 184, 0.25)";
-    ctx.strokeRect(10, 10, 210, 74);
-    ctx.font = "10.5px ui-monospace, monospace";
+    ctx.strokeRect(10, 10, 224, 88);
+    ctx.font = "10px ui-monospace, monospace";
     ctx.textAlign = "left";
     ctx.fillStyle = "#f59e0b";
-    ctx.fillText("— Earth-directed CME (DBM)", 18, 28);
+    ctx.fillText("— Earth-directed CME (" + (useGcsCone ? "GCS Cone" : "Arc") + ")", 18, 27);
     ctx.fillStyle = "#38bdf8";
-    ctx.fillText("— Off-Sun-Earth CME", 18, 45);
+    ctx.fillText("— Off-Sun-Earth CME", 18, 43);
     ctx.fillStyle = "#94a3b8";
-    ctx.fillText("Spirals: HUXt wind (" + Math.round(ambientW) + " km/s)", 18, 62);
+    ctx.fillText("Band: DBM uncertainty (" + (showEnsemble ? "ON" : "OFF") + ")", 18, 59);
+    ctx.fillText("Spirals: HUXt wind (" + Math.round(ambientW) + " km/s)", 18, 75);
     ctx.fillStyle = "#c084fc";
-    ctx.fillText("• STEREO-A (" + stereoLonDeg.toFixed(1) + "° HEE)", 18, 77);
+    ctx.fillText("• STEREO-A (" + stereoLonDeg.toFixed(1) + "° HEE)", 18, 91);
 
     if (timeReadout) {
       const iso = new Date(simMs).toISOString().slice(0, 16).replace("T", " ") + " UTC";
@@ -289,6 +418,20 @@
     speedBtn.addEventListener("click", function () {
       speedMult = speedMult === 1 ? 3 : (speedMult === 3 ? 6 : 1);
       speedBtn.textContent = speedMult + "x";
+    });
+  }
+  if (ensBtn) {
+    ensBtn.addEventListener("click", function () {
+      showEnsemble = !showEnsemble;
+      ensBtn.textContent = "Ensemble: " + (showEnsemble ? "ON" : "OFF");
+      drawFrame();
+    });
+  }
+  if (coneBtn) {
+    coneBtn.addEventListener("click", function () {
+      useGcsCone = !useGcsCone;
+      coneBtn.textContent = "Front: " + (useGcsCone ? "GCS Cone" : "Arc");
+      drawFrame();
     });
   }
 

@@ -10,6 +10,7 @@ from solar_mission_control.providers.noaa.alerts import classify_swpc_alerts, fe
 from solar_mission_control.providers.noaa.dst import fetch_dst, parse_dst_payload
 from solar_mission_control.providers.noaa.endpoints import NOAA_ENDPOINTS
 from solar_mission_control.providers.noaa.f107 import fetch_f107, fetch_f107_cycle, parse_f107_cycle_payload, parse_f107_payload
+from solar_mission_control.providers.noaa.goes_electrons import fetch_goes_electrons, parse_goes_electrons_payload
 from solar_mission_control.providers.noaa.goes_protons import fetch_goes_protons, parse_goes_protons_payload
 from solar_mission_control.providers.noaa.goes_xray import fetch_goes_xray, parse_goes_xray_payload
 from solar_mission_control.providers.noaa.kp_forecasts import fetch_kp_forecasts, parse_kp_forecasts_payload
@@ -32,6 +33,7 @@ class NoaaSwpcProvider(ProviderAdapter):
         return {
             "xray": fetch_goes_xray(self.client),
             "protons": fetch_goes_protons(self.client),
+            "electrons": fetch_goes_electrons(self.client),
             "solar_wind": fetch_rtsw(self.client),
             "kp": fetch_kp_observations(self.client),
             "kp_forecast": fetch_kp_forecasts(self.client),
@@ -52,6 +54,7 @@ __all__ = [
     "fetch_dst",
     "fetch_f107",
     "fetch_f107_cycle",
+    "fetch_goes_electrons",
     "fetch_goes_protons",
     "fetch_goes_xray",
     "fetch_kp_forecasts",
@@ -64,6 +67,7 @@ __all__ = [
     "parse_dst_payload",
     "parse_f107_cycle_payload",
     "parse_f107_payload",
+    "parse_goes_electrons_payload",
     "parse_goes_protons_payload",
     "parse_goes_xray_payload",
     "parse_kp_forecasts_payload",

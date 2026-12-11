@@ -262,9 +262,14 @@
 
   function selectTab(tabName) {
     const active = tabName || "overview";
+    const isWall = active === "wall";
+    document.body.classList.toggle("situation-room-mode", isWall);
     viewGroups.forEach(function (el) {
       const grp = el.dataset.viewGroup || "overview";
-      const show = active === "all" || grp === active;
+      let show = active === "all" || grp === active;
+      if (isWall) {
+        show = grp === "overview" || el.id === "forecast-outlook";
+      }
       el.classList.toggle("tab-hidden", !show);
     });
     tabBtns.forEach(function (btn) {
@@ -276,6 +281,40 @@
     window.dispatchEvent(new Event("resize"));
   }
   window.SMCSelectTab = selectTab;
+
+  // Card-level grouped imagery deck sub-tabs (wavelength / instrument switcher)
+  document.querySelectorAll(".deck-tab-btn[data-deck-target]").forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      const card = btn.closest(".deck-card");
+      if (!card) return;
+      card.querySelectorAll(".deck-tab-btn").forEach(function (b) {
+        const isMe = b === btn;
+        b.classList.toggle("active", isMe);
+        b.setAttribute("aria-pressed", isMe ? "true" : "false");
+      });
+      const img = card.querySelector(".deck-img");
+      const openBtn = card.querySelector(".deck-open-btn");
+      const metaEl = card.querySelector(".deck-meta");
+      const capEl = card.querySelector(".deck-caption");
+      const titleEl = card.querySelector(".deck-title");
+      const src = btn.dataset.src || "";
+      const title = btn.dataset.title || "";
+      const meta = btn.dataset.meta || "";
+      const caption = btn.dataset.caption || "";
+      if (img && src) {
+        img.src = src;
+        img.alt = title;
+      }
+      if (titleEl && title) titleEl.textContent = title;
+      if (metaEl && meta) metaEl.textContent = meta;
+      if (capEl && caption) capEl.textContent = caption;
+      if (openBtn) {
+        openBtn.dataset.src = src;
+        openBtn.dataset.title = title;
+        openBtn.dataset.meta = meta;
+      }
+    });
+  });
 
   if (tabBtns.length && viewGroups.length) {
     tabBtns.forEach(function (btn) {

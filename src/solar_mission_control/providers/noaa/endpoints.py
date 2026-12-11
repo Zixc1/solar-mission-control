@@ -9,6 +9,8 @@ NOAA_ENDPOINTS = {
     "goes_xray_secondary": f"{NOAA_BASE}/json/goes/secondary/xrays-1-day.json",
     "goes_protons": f"{NOAA_BASE}/json/goes/primary/integral-protons-1-day.json",
     "goes_protons_secondary": f"{NOAA_BASE}/json/goes/secondary/integral-protons-1-day.json",
+    "goes_electrons": f"{NOAA_BASE}/json/goes/primary/integral-electrons-1-day.json",
+    "goes_electrons_secondary": f"{NOAA_BASE}/json/goes/secondary/integral-electrons-1-day.json",
     "rtsw_plasma": f"{NOAA_BASE}/json/rtsw/rtsw_wind_1m.json",
     "rtsw_mag": f"{NOAA_BASE}/json/rtsw/rtsw_mag_1m.json",
     "kp_observations": f"{NOAA_BASE}/products/noaa-planetary-k-index.json",

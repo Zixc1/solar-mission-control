@@ -271,6 +271,46 @@ _IMAGERY_CATALOG: Tuple[Dict[str, Any], ...] = (
             "https://api.swhv.oma.be/hv_docpage/v2/takeScreenshot/?date=2099-01-01T00:00:00Z&imageScale=4.44&layers=[SOLO,EUI,FSI,304,1,100]&x0=0&y0=0&width=760&height=768&eventLabels=false&display=true",
         ],
     },
+    {
+        "key": "goes_ccor1",
+        "title": "GOES-19/CCOR-1 Operational Coronagraph",
+        "caption": "NOAA GOES-19 Compact Coronagraph (3-22 Rs) operational CME monitoring from GEO.",
+        "category": "lasco",
+        "sunpy_kind": "quicklook",
+        "quicklook_urls": [
+            "https://services.swpc.noaa.gov/images/animations/ccor1/latest.jpg",
+        ],
+    },
+    {
+        "key": "ovation_south",
+        "title": "NOAA OVATION Aurora Forecast (South)",
+        "caption": "30-minute auroral oval energy deposition nowcast (southern hemisphere).",
+        "category": "aurora",
+        "sunpy_kind": "quicklook",
+        "quicklook_urls": [
+            "https://services.swpc.noaa.gov/images/animations/ovation/south/latest.jpg",
+        ],
+    },
+    {
+        "key": "geoelectric_us",
+        "title": "NOAA/USGS US Geoelectric Field (1-Min, mV/km)",
+        "caption": "Empirical 1-minute North American geoelectric field intensity (mV/km) for power-grid GIC awareness.",
+        "category": "terrestrial",
+        "sunpy_kind": "quicklook",
+        "quicklook_urls": [
+            "https://services.swpc.noaa.gov/images/animations/geoelectric/InterMagEarthScope/EmapGraphics_1m/latest.png",
+        ],
+    },
+    {
+        "key": "drap_hf",
+        "title": "NOAA D-RAP Global HF Radio Absorption",
+        "caption": "D-Region Absorption Prediction global map showing HF radio attenuation from solar X-rays and protons.",
+        "category": "terrestrial",
+        "sunpy_kind": "quicklook",
+        "quicklook_urls": [
+            "https://services.swpc.noaa.gov/images/d-rap/global.png",
+        ],
+    },
 )
 
 
@@ -1385,7 +1425,7 @@ def acquire_solar_imagery(
                         method = "sdo_direct_fallback" if (use_fido or enable_sunpy) else "sdo_direct"
                         status["sdo_fallback_count"] += 1
                     elif entry["category"] == "lasco":
-                        source_label = "SOHO/LASCO Official Quicklook"
+                        source_label = "NOAA GOES-19 CCOR-1 Official Quicklook" if key == "goes_ccor1" else "SOHO/LASCO Official Quicklook"
                         method = "quicklook_fallback" if entry["sunpy_kind"] != "quicklook" else "quicklook"
                     elif entry["category"] == "solo":
                         source_label = "ESA / ROB SWHV Quicklook (SunPy Fallback)"
@@ -1395,6 +1435,9 @@ def acquire_solar_imagery(
                         method = "quicklook"
                     elif entry["category"] == "suvi":
                         source_label = "NOAA GOES-R SUVI Official Quicklook"
+                        method = "quicklook"
+                    elif entry["category"] == "terrestrial":
+                        source_label = "NOAA SWPC / USGS Official Quicklook"
                         method = "quicklook"
                     elif entry["category"] in ("aurora", "synoptic"):
                         source_label = "NOAA SWPC Official Quicklook"

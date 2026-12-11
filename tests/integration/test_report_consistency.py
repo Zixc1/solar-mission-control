@@ -630,6 +630,15 @@ class TestReportConsistency(unittest.TestCase):
         self.assertIn("./static/js/cme_ecliptic.js", htm)
         self.assertIn("HUXt Solar Wind Model (Context-Only)", htm)
         self.assertIn("+24h 420 / +48h 440 / +72h 415 km/s", htm)
+        self.assertIn('id="operational-read-panel"', htm)
+        self.assertIn('data-tab="wall"', htm)
+        self.assertIn('id="contrast-toggle"', htm)
+        self.assertIn('id="ecliptic-ensemble-btn"', htm)
+        self.assertIn('id="ecliptic-cone-btn"', htm)
+        self.assertIn("Talwinder Singh", htm)
+        self.assertIn("CME-Forge", htm)
+        self.assertIn('class="reading-guide"', htm)
+        self.assertIn("ar_disc.js", htm)
         for script_open in re.findall(r"<script\b[^>]*>", htm, flags=re.IGNORECASE):
             if 'type="application/json"' in script_open:
                 continue

@@ -23,8 +23,10 @@ from solar_mission_control.providers.psp import PSPProvider
 from solar_mission_control.providers.sunpy import (
     acquire_aia_ar_cutout_plate,
     acquire_hmi_reprojection_plates,
+    acquire_lasco_c2_running_diff_plate,
     acquire_sharp_patch_plate,
     acquire_solar_imagery,
+    build_lasco_c2_c3_composite_plate,
     compute_goes_xrs_temperature_em,
     fetch_solo_cdaweb_mag,
     load_local_sunpy_context,
@@ -41,6 +43,7 @@ from solar_mission_control.storage.telemetry_repository import TelemetryReposito
 class AcquiredTelemetry:
     xray: List[XRayData] = field(default_factory=list)
     protons: List[ProtonData] = field(default_factory=list)
+    electrons: List[Dict[str, Any]] = field(default_factory=list)
     solar_wind: List[SolarWindData] = field(default_factory=list)
     kp: List[KpObservation] = field(default_factory=list)
     dst: List[DstObservation] = field(default_factory=list)
@@ -134,10 +137,12 @@ class AcquisitionCycle:
 
         swpc_alerts = list(noaa_res["swpc_alerts"].records) if "swpc_alerts" in noaa_res else []
         f107_cycle_rec = list(noaa_res["f107_cycle"].records) if "f107_cycle" in noaa_res else []
+        electrons_rec = list(noaa_res["electrons"].records) if "electrons" in noaa_res else []
 
         return AcquiredTelemetry(
             xray=xray,
             protons=protons,
+            electrons=electrons_rec,
             solar_wind=sw,
             kp=kp,
             dst=dst,
@@ -183,6 +188,35 @@ class AcquisitionCycle:
             )
             ctx["sunpy"] = sunpy_status
             ctx["unavailable_plates"].extend(sunpy_status.get("unavailable") or [])
+
+            # CME-Forge-inspired merged LASCO C2+C3 NRGF composite & C2 running-difference plates
+            by_plate_key = {p.get("key"): p for p in plates if isinstance(p, dict)}
+            c2_item = by_plate_key.get("lasco_c2")
+            c3_item = by_plate_key.get("lasco_c3")
+            if c2_item and c3_item and c2_item.get("staged_path") and c3_item.get("staged_path"):
+                try:
+                    comp_plate = build_lasco_c2_c3_composite_plate(
+                        Path(str(c2_item["staged_path"])),
+                        Path(str(c3_item["staged_path"])),
+                        img_out_dir,
+                        obs_time_utc=c2_item.get("observation_time_utc"),
+                    )
+                    if comp_plate is not None:
+                        plates.append(comp_plate)
+                except Exception:
+                    pass
+            try:
+                diff_plate = run_with_hard_timeout(
+                    acquire_lasco_c2_running_diff_plate,
+                    20,
+                    img_out_dir,
+                    timeout_seconds=min(15, int(self.config.general.network_timeout_seconds)),
+                    network_enabled=self.network_enabled,
+                )
+                if diff_plate is not None:
+                    plates.append(diff_plate)
+            except Exception:
+                pass
 
             if self.config.acquisition.enable_lyra:
                 lyra_item = fetch_lyra_level4_png(

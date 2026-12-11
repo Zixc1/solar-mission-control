@@ -194,7 +194,17 @@ python -m unittest discover -s tests/security -t . -p "test_*.py"
 
 ---
 
-## Scientific References
+## Scientific References & Credits
+
+### Credits & Attribution
+- **CME-Forge ([talwindersinghphd/CME-Forge](https://github.com/talwindersinghphd/CME-Forge))**: Credit to **Dr. Talwinder Singh** ([@talwindersinghphd](https://github.com/talwindersinghphd), MIT-licensed, Copyright © 2026 Talwinder Singh) for inspiring Solar Mission Control's DBM uncertainty-ensemble envelope, N–S meridional CME slice, rounded GCS-style front rendering, and merged `LASCO C2+C3` NRGF composite coronagraph plate.
+- **Upstream Scientific & Open-Source Foundations**:
+  - **Johan von Forstner** (`gcs_python`, MIT © 2020) & **Thernisien** — Graduated Cylindrical Shell (GCS) flux-rope geometry.
+  - **NOAA SWPC PyCAT** — Bernoulli-lemniscate CME cone geometry.
+  - **Morgan, Habbal & Woo (2006)** (*Solar Physics*, 236, 263) — Normalizing Radial Graded Filter (NRGF) for coronagraph radial contrast enhancement.
+- **Operational Dashboard UX Inspiration**: **APMSS Dark Operations**, **HamDash**, **Ohio EMA / ArcGIS Space Weather Dashboard**, and **SpaceWeatherLive**. All live telemetry and imagery are fetched directly from official public agencies (**NOAA SWPC**, **NASA DONKI / SDO / SOHO / STEREO**, **ESA Solar Orbiter / ROB**, **Kyoto WDC**, **USGS**).
+
+### Literature References
 
 1. Newell, P. T., Sotirelis, T., Liou, K., Meng, C.-I., & Rich, F. J. (2007). *A nearly universal solar wind-magnetosphere coupling function inferred from 10 magnetospheric state variables*. Journal of Geophysical Research: Space Physics, 112(A1).
 2. Shue, J.-H., Song, P., Russell, C. T., Steinberg, J. T., Chao, J. K., Zastenker, G., et al. (1998). *Magnetopause location under extreme solar wind conditions*. Journal of Geophysical Research: Space Physics, 103(A8), 17691–17700.
