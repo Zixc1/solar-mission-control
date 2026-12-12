@@ -21,7 +21,6 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from solar_mission_control.core.clock import ensure_utc, utcnow
 from solar_mission_control.processing.finite_numbers import is_finite_number
-from solar_mission_control.providers.stereo.geometry import estimate_stereo_a_separation_deg
 
 AU_KM = 149_597_870.7
 RSUN_KM = 695_700.0
@@ -132,6 +131,8 @@ def compute_solar_mach_connectivity(
     else:
         v_sw = 400.0
         v_sw_source = "nominal_400"
+
+    from solar_mission_control.providers.stereo.geometry import estimate_stereo_a_separation_deg
 
     stereo_lon = float(estimate_stereo_a_separation_deg(now))
     solo_r, solo_lon = _kepler_helio_pos(

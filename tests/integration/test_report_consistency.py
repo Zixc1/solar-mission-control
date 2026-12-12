@@ -663,6 +663,11 @@ class TestReportConsistency(unittest.TestCase):
         css_text = css_path.read_text(encoding="utf-8")
         self.assertIn(".interactive-chart-stage[hidden]", css_text)
         self.assertIn("body.situation-room-mode .quickview-grid", css_text)
+        self.assertIn(".diagnostics-grid > .reading-guide", css_text)
+        self.assertIn(".command-deck > *", css_text)
+        self.assertIn(".health-summary-bar", css_text)
+        self.assertIn("max-width: 1380px", css_text)
+        self.assertIn('class="health-summary-bar"', htm)
         self.assertIn('class="reading-guide"', htm)
         self.assertIn("ar_disc.js", htm)
         for script_open in re.findall(r"<script\b[^>]*>", htm, flags=re.IGNORECASE):

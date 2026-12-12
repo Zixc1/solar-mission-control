@@ -65,6 +65,13 @@ class TestL1Selection(unittest.TestCase):
         self.assertIsNotNone(newell["avg_15m"])
         self.assertIsNotNone(newell["avg_60m"])
 
+        # Real-time L1 downlink latency (~8 min behind wall clock) should still yield a 5m average
+        late_ref = res.records[-1].timestamp + timedelta(minutes=8)
+        newell_lag = compute_newell_driving_family(res.records, reference_time=late_ref)
+        self.assertTrue(newell_lag["available"])
+        self.assertIsNotNone(newell_lag["avg_5m"])
+        self.assertIsNotNone(newell_lag["avg_15m"])
+
     def test_active_missing_mag_fails_over_to_complete_standby(self):
         now = datetime(2026, 12, 11, 16, 15, tzinfo=timezone.utc)
         cfg = RiskConfig()

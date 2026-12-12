@@ -102,11 +102,11 @@ def compute_newell_driving_family(
             "accumulated_6h": None,
         }
 
-    ref_ts = ensure_utc(reference_time) if reference_time is not None else pairs[-1][0]
+    anchor_ts = pairs[-1][0]
     latest_val = pairs[-1][1]
 
     def _window_avg(minutes: int) -> Optional[float]:
-        cutoff = ref_ts - timedelta(minutes=minutes)
+        cutoff = anchor_ts - timedelta(minutes=minutes)
         vals = [val for ts, val in pairs if ts >= cutoff]
         return round(sum(vals) / len(vals), 1) if vals else None
 
@@ -126,7 +126,7 @@ def compute_newell_driving_family(
     elif avg_15m is not None:
         trend = "stable"
 
-    cutoff_6h = ref_ts - timedelta(hours=6)
+    cutoff_6h = anchor_ts - timedelta(hours=6)
     win_6h = [(ts, val) for ts, val in pairs if ts >= cutoff_6h]
     acc_6h = 0.0
     for idx, (ts, val) in enumerate(win_6h):

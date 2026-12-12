@@ -8,7 +8,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
-from solar_mission_control.core.clock import utcnow
+from solar_mission_control.core.clock import ensure_utc, utcnow
 from solar_mission_control.domain.incidents import AlertIncident
 from solar_mission_control.domain.snapshots import ReportSnapshot, unfreeze_value
 from solar_mission_control.processing.finite_numbers import is_finite_number
@@ -1787,11 +1787,17 @@ def render_html_dashboard(
     )
 
     dq_feeds = list(((snap.get("data_quality") or {}).get("feeds") or {}).values())
+    usable_n = sum(1 for f in dq_feeds if f.get("quality_status") in ("VALID", "QUIET"))
+    total_n = len(dq_feeds) or 1
+    feed_avail_pct = round((usable_n / total_n) * 100.0) if dq_feeds else (100 if qual["required_ready"] else 0)
+
     if dq_feeds:
         def _feed_badge_cls(st: Any) -> str:
             s = str(st or "").upper()
             if s == "VALID":
                 return "status-valid"
+            if s == "STALE":
+                return "status-stale"
             if s == "QUIET":
                 return "status-quiet"
             return "status-unavailable"
@@ -1803,14 +1809,34 @@ def render_html_dashboard(
                 return "0 events in lookback window"
             return "None"
 
+        def _fmt_health_utc(raw_ts: Any) -> str:
+            dt = parse_utc_timestamp(raw_ts)
+            if dt is not None:
+                return ensure_utc(dt).strftime("%Y-%m-%d %H:%M:%S UTC")
+            return str(raw_ts or "N/A")
+
+        valid_n = sum(1 for f in dq_feeds if str(f.get("quality_status") or "").upper() == "VALID")
+        quiet_n = sum(1 for f in dq_feeds if str(f.get("quality_status") or "").upper() == "QUIET")
+        unavail_n = max(0, len(dq_feeds) - valid_n - quiet_n)
+        req_lbl = "Required: READY" if qual["required_ready"] else "Required: DEGRADED"
+        summary_bar_html = (
+            '<div class="health-summary-bar">'
+            f'<span class="ctx-pill"><strong>{_esc(req_lbl)}</strong></span>'
+            f'<span class="ctx-pill">Availability: <strong>{usable_n}/{total_n} ({feed_avail_pct}%)</strong></span>'
+            f'<span class="ctx-pill">Valid: <strong>{valid_n}</strong> &middot; Quiet (0 events): <strong>{quiet_n}</strong> &middot; Unavailable: <strong>{unavail_n}</strong></span>'
+            f'<span class="ctx-pill">Optional DONKI: <strong>{_esc(qual["donki_status"])}</strong></span>'
+            '</div>'
+        )
+
         h_rows = "".join(
             f"<tr><td><strong>{_esc(f.get('product'))}</strong></td><td>{_esc(f.get('provider'))}</td>"
             f"<td><span class=\"badge {_feed_badge_cls(f.get('quality_status'))}\">{_esc(f.get('quality_status'))}</span></td>"
             f"<td>{_esc(f.get('valid_count', 0))} / {_esc(f.get('invalid_count', 0))}</td>"
-            f"<td>{_esc(f.get('retrieved_at') or 'N/A')}</td><td>{_esc(_feed_notes(f))}</td></tr>"
+            f"<td>{_esc(_fmt_health_utc(f.get('retrieved_at')))}</td><td>{_esc(_feed_notes(f))}</td></tr>"
             for f in dq_feeds
         )
         health_table_section = (
+            f'{summary_bar_html}'
             '<div class="table-wrap"><table id="health-table" class="events-table"><thead><tr>'
             '<th>Feed</th><th>Provider</th><th>Status</th><th>Valid / Invalid</th><th>Retrieved UTC</th><th>Notes</th>'
             f'</tr></thead><tbody>{h_rows}</tbody></table></div>'
@@ -1832,9 +1858,6 @@ def render_html_dashboard(
     risk_gauge_text = f"{risk_gauge_score}" if exec_sec["available"] and is_finite_number(risk_score_num) else "N/A"
     concerns_str = "; ".join(exec_sec["concerns"]) if exec_sec["concerns"] else "Nominal operational status."
 
-    usable_n = sum(1 for f in dq_feeds if f.get("quality_status") in ("VALID", "QUIET"))
-    total_n = len(dq_feeds) or 1
-    feed_avail_pct = round((usable_n / total_n) * 100.0) if dq_feeds else (100 if qual["required_ready"] else 0)
     probs = extra.get("flare_probabilities") or {}
     upcoming_cme_n = sum(
         1 for c in diag["cme_arrivals"]
