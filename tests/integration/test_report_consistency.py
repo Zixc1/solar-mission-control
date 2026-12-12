@@ -676,6 +676,11 @@ class TestReportConsistency(unittest.TestCase):
         self.assertIn(".health-summary-bar", css_text)
         self.assertIn("max-width: 1380px", css_text)
         self.assertIn('class="health-summary-bar"', htm)
+        self.assertIn('class="toolbar-popover"', htm)
+        self.assertIn('id="provenance-panel" class="panel provenance-panel" data-view-group="diagnostics"', htm)
+        self.assertIn('class="reading-guide diag-more-details"', htm)
+        self.assertNotIn('<span class="unit">dimensionless_0_9</span>', htm)
+        self.assertNotIn("member_disagreement_diagnostic_only", htm)
         self.assertIn('class="reading-guide"', htm)
         self.assertIn("ar_disc.js", htm)
         for script_open in re.findall(r"<script\b[^>]*>", htm, flags=re.IGNORECASE):

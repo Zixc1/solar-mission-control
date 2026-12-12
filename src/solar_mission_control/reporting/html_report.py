@@ -27,6 +27,13 @@ from solar_mission_control.reporting.text_report import compute_system_impacts, 
 from solar_mission_control.science.flare_history import summarize_flare_history
 
 
+def _fmt_short_utc(raw_ts: Any) -> str:
+    dt = parse_utc_timestamp(raw_ts)
+    if dt is not None:
+        return ensure_utc(dt).strftime("%Y-%m-%d %H:%M UTC")
+    return str(raw_ts or "N/A")
+
+
 def _load_template(rel_path: str) -> str:
     here = Path(__file__).resolve().parent.parent / "assets" / "templates" / rel_path
     if here.is_file():
@@ -1301,7 +1308,7 @@ def render_html_dashboard(
             status_class=_esc(c["status_class"]),
             status_label=_esc(c["status_label"]),
             display_value=_esc(c["display_value"]),
-            units=_esc(c["units"]),
+            units=_esc("" if str(c["units"]) == "dimensionless_0_9" else c["units"]),
             source=_esc(c["source"]),
             observation_time=_esc(c["observation_time"]),
             retrieved_at=_esc(c["retrieved_at"]),
@@ -1362,10 +1369,15 @@ def render_html_dashboard(
             f"(Spread: {_esc(format_number(p.get('ensemble_mean_minus_std_nt'), '.1f'))} to {_esc(format_number(p.get('ensemble_mean_plus_std_nt'), '.1f'))} nT)</li>"
             for h, p in sorted(fc["nowcast_predictions"].items())
         )
+        spread_txt = (
+            "Ensemble spread reflects model disagreement (diagnostic context)"
+            if str(fc["spread_interpretation"]) == "member_disagreement_diagnostic_only"
+            else str(fc["spread_interpretation"])
+        )
         fc_items.append(
             f'<div class="card status-valid"><h3>Operational Dst Nowcast Ensemble</h3>'
-            f'<p>Issued: {_esc(fc["nowcast_issued_at"])} | L1: {_esc(fc["nowcast_selected_l1"])}</p>'
-            f'<ul>{rows}</ul><small>Spread interpretation: {_esc(fc["spread_interpretation"])}</small></div>'
+            f'<p>Issued: {_esc(_fmt_short_utc(fc["nowcast_issued_at"]))} | L1: {_esc(fc["nowcast_selected_l1"])}</p>'
+            f'<ul>{rows}</ul><small>Spread interpretation: {_esc(spread_txt)}</small></div>'
         )
     else:
         fc_items.append(
@@ -1577,19 +1589,6 @@ def render_html_dashboard(
         f'<div class="card"><h3>L1 Shock &amp; Coplanarity</h3>'
         f'<p><strong>{_esc(shk.get("summary", "No shock"))}</strong></p>'
         f'<p class="muted">theta_Bn: {_esc(format_number(shk.get("coplanarity_angle_deg"), ".1f"))} deg | n2/n1: {_esc(format_number(shk.get("density_ratio"), ".2f"))} | B2/B1: {_esc(format_number(shk.get("bt_ratio"), ".2f"))}</p></div>'
-        f'<div class="card"><h3>STEREO-A &amp; 24h Risk Trend</h3>'
-        f'<p>STEREO-A Sep: <strong>{_esc(format_number(stereo.get("separation_deg"), "+.1f"))} deg HEE</strong></p>'
-        f'<p class="muted">24h Risk Trend: {_esc(trend.get("label", "INSUFFICIENT DATA"))}</p>'
-        f'<p class="muted">Storm Analogs: {_esc(analog_str)}</p></div>'
-        f'<div class="card"><h3>SunPy Deep-Space &amp; AR Context</h3>'
-        f'<p>HEK: <strong>{int(hek_fl_count or 0)} FL</strong> / {int(hek_ar_count or 0)} AR / {int(hek_ch_count or 0)} CH</p>'
-        f'<p class="muted">24h Flares: {_esc(flare_hist_line)} | Radio: {_esc(radio_burst_line)}</p>'
-        f'<p class="muted">HMI SHARP: {_esc(sharp_line)}</p>'
-        f'<p class="muted">HMI Reproj: {_esc(reproj_line)}</p>'
-        f'<p class="muted">GOES-XRS T/EM: {_esc(goes_tem_line)}</p>'
-        f'<p class="muted">LYRA LYTAF: {_esc(lytaf_line)}</p>'
-        f'<p class="muted">SolO MAG (CDAWeb): {_esc(solo_line)}</p></div>'
-        f'<div class="card"><h3>System Impact Matrix</h3><ul class="provenance">{impact_rows}</ul></div>'
         f'<div class="card"><h3>HUXt Solar Wind Model (Context-Only)</h3>'
         f'<p><strong>{_esc(huxt_line)}</strong></p>'
         f'<p class="muted">{_esc(huxt_meta)}</p>'
@@ -1607,6 +1606,23 @@ def render_html_dashboard(
         f'<div class="card-value">{_esc(eg_val)}</div>'
         f'<p class="muted">{_esc(eg_meta)}</p>'
         f'<p class="muted">1D layered Wait (1954) MT screening &middot; regional INTERMAGNET proxy &middot; Red Sea/Med coasts may amplify E ~2x-5x &middot; excluded from risk weights</p></div>'
+        f'<details class="reading-guide diag-more-details">'
+        f'<summary>Additional Science Context (SunPy Deep-Space, Storm Analogs &amp; System Matrix)</summary>'
+        f'<div class="diagnostics-grid diag-subgrid">'
+        f'<div class="card"><h3>STEREO-A &amp; 24h Risk Trend</h3>'
+        f'<p>STEREO-A Sep: <strong>{_esc(format_number(stereo.get("separation_deg"), "+.1f"))} deg HEE</strong></p>'
+        f'<p class="muted">24h Risk Trend: {_esc(trend.get("label", "INSUFFICIENT DATA"))}</p>'
+        f'<p class="muted">Storm Analogs: {_esc(analog_str)}</p></div>'
+        f'<div class="card"><h3>SunPy Deep-Space &amp; AR Context</h3>'
+        f'<p>HEK: <strong>{int(hek_fl_count or 0)} FL</strong> / {int(hek_ar_count or 0)} AR / {int(hek_ch_count or 0)} CH</p>'
+        f'<p class="muted">24h Flares: {_esc(flare_hist_line)} | Radio: {_esc(radio_burst_line)}</p>'
+        f'<p class="muted">HMI SHARP: {_esc(sharp_line)}</p>'
+        f'<p class="muted">HMI Reproj: {_esc(reproj_line)}</p>'
+        f'<p class="muted">GOES-XRS T/EM: {_esc(goes_tem_line)}</p>'
+        f'<p class="muted">LYRA LYTAF: {_esc(lytaf_line)}</p>'
+        f'<p class="muted">SolO MAG (CDAWeb): {_esc(solo_line)}</p></div>'
+        f'<div class="card"><h3>System Impact Matrix</h3><ul class="provenance">{impact_rows}</ul></div>'
+        f'</div></details>'
     )
     reading_guide_html = (
         '<details class="reading-guide">'
@@ -1985,7 +2001,9 @@ def render_html_dashboard(
         asset_prefix=_esc(asset_prefix),
         static_mode=_esc("true" if static_mode else "false"),
         generated_at=_esc(snap.get("generated_at")),
+        generated_at_display=_esc(_fmt_short_utc(snap.get("generated_at"))),
         forecast_issued_at=_esc(fc["nowcast_issued_at"]),
+        forecast_issued_display=_esc(_fmt_short_utc(fc["nowcast_issued_at"])),
         stream_badge_text=_esc(stream_badge_text),
         stream_badge_class=_esc(stream_badge_class),
         last_event_hidden=last_event_hidden,

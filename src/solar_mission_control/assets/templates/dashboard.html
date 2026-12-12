@@ -17,27 +17,35 @@
     <div class="topbar-row">
       <div class="brand">
         <h1>Solar Mission Control 6.2</h1>
-        <span class="subtitle">Independent Personal &amp; Research Space Weather Monitor &middot; Unofficial (Official alerts: <a href="https://www.swpc.noaa.gov" target="_blank" rel="noopener noreferrer">NOAA SWPC</a>) | Run <code>{run_id}</code></span>
+        <span class="subtitle">Independent Personal &amp; Research Space Weather Monitor &middot; Unofficial (Official alerts: <a href="https://www.swpc.noaa.gov" target="_blank" rel="noopener noreferrer">NOAA SWPC</a>)</span>
       </div>
       <div class="live-status" aria-label="Live telemetry stream and display actions">
         <span id="sse-connection-badge" class="badge {stream_badge_class}" role="status">{stream_badge_text}</span>
-        <span class="meta-item"{last_event_hidden}>Last Event: <time id="meta-last-event">None</time></span>
-        <span class="meta-item">Snapshot: <time id="meta-generated-at">{generated_at}</time></span>
-        <span class="meta-item">Forecast Issued: <time id="meta-forecast-issued">{forecast_issued_at}</time></span>
+        <span class="meta-item">Updated <time id="meta-generated-at" datetime="{generated_at}">{generated_at_display}</time></span>
         {header_download_btn}
-        <button id="widescreen-toggle" type="button" class="btn-pill" aria-pressed="false" aria-label="Toggle wide screen monitor layout" title="Expand layout for widescreen monitors (Shortcut: W)">
-          <svg class="btn-icon" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="2" y="4" width="20" height="14" rx="2"/><path d="M8 21h8M12 18v3"/></svg>
-          <span class="btn-label">Wide Screen</span>
-        </button>
-        <button id="fullscreen-toggle" type="button" class="btn-pill" aria-pressed="false" aria-label="Toggle fullscreen monitor view">Fullscreen</button>
-        <button id="theme-toggle" type="button" class="btn-pill" aria-label="Toggle color theme">Light theme</button>
-        <button id="contrast-toggle" type="button" class="btn-pill" aria-pressed="false" aria-label="Toggle colorblind-safe high-contrast palette">High Contrast</button>
-        <button id="refresh-now" type="button" class="btn-pill" aria-label="Force check and reload latest published snapshot" title="Check for a newer published snapshot and bypass browser cache">Force Refresh</button>
-        {header_rebuild_link}
+        <button id="refresh-now" type="button" class="btn-pill" aria-label="Force check and reload latest published snapshot" title="Check for a newer published snapshot and bypass browser cache">Refresh</button>
+        <details class="toolbar-popover">
+          <summary class="btn-pill" aria-label="Display options and system details">Display &amp; Tools</summary>
+          <div class="toolbar-popover-menu">
+            <button id="widescreen-toggle" type="button" class="btn-pill" aria-pressed="false" aria-label="Toggle wide screen monitor layout" title="Expand layout for widescreen monitors (Shortcut: W)">
+              <svg class="btn-icon" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="2" y="4" width="20" height="14" rx="2"/><path d="M8 21h8M12 18v3"/></svg>
+              <span class="btn-label">Wide Screen</span>
+            </button>
+            <button id="fullscreen-toggle" type="button" class="btn-pill" aria-pressed="false" aria-label="Toggle fullscreen monitor view">Fullscreen</button>
+            <button id="theme-toggle" type="button" class="btn-pill" aria-label="Toggle color theme">Light theme</button>
+            <button id="contrast-toggle" type="button" class="btn-pill" aria-pressed="false" aria-label="Toggle colorblind-safe high-contrast palette">High Contrast</button>
+            {header_rebuild_link}
+            <div class="popover-meta">
+              <div>Run: <code>{run_id}</code></div>
+              <div>Forecast Issued: <time id="meta-forecast-issued" datetime="{forecast_issued_at}">{forecast_issued_display}</time></div>
+              <span class="meta-item"{last_event_hidden}>Last Event: <time id="meta-last-event">None</time></span>
+            </div>
+          </div>
+        </details>
         <div class="risk-pill status-{risk_class}">{risk_level} &nbsp; {risk_score_display}</div>
       </div>
     </div>
-    <div id="report-age" class="age-banner" role="status" aria-live="polite">Snapshot timestamp: {generated_at}</div>
+    <div id="report-age" class="age-banner" role="status" aria-live="polite">Updated {generated_at_display}</div>
   </header>
 
   <nav class="nav-shell" aria-label="Dashboard views">
@@ -127,8 +135,6 @@
         {alerts_feed_html}
       </aside>
     </div>
-
-    {provenance_panel}
 
     <section id="observed-conditions" class="panel" data-view-group="overview" aria-labelledby="obs-heading">
       <div class="section-head">
@@ -225,6 +231,8 @@
       </div>
       {health_table_section}
     </section>
+
+    {provenance_panel}
 
     {download_section}
 
