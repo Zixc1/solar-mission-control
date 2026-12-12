@@ -1,4 +1,5 @@
 /* Top-View Heliocentric Ecliptic + Side-View Meridional CME Animator (DBM Ensemble + HUXt Ambient Wind).
+ * HUXt reduced-physics upwind solar wind & ConeCME formulation: Barnard & Owens (2022), Front. Phys. 10:1005621 (Univ. of Reading, MIT).
  * Ensemble & rounded GCS/cone front visualization inspired by CME-Forge (Talwinder Singh, MIT) & NOAA PyCAT. */
 (function () {
   "use strict";

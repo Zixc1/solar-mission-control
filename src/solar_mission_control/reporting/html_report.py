@@ -927,6 +927,7 @@ def _build_cme_ecliptic_payload(snap: Dict[str, Any], diag: Dict[str, Any], evs:
         "huxt_available": bool(huxt.get("available")),
         "huxt_ecliptic_ring_speeds_kms": list(huxt.get("ecliptic_ring_speeds_kms") or ()),
         "huxt_forecast_series": list(huxt.get("forecast_series") or ()),
+        "huxt_cme_arrivals": list(huxt.get("cme_arrivals_huxt") or ()),
         "cmes": cmes_out,
     }
 
@@ -1449,9 +1450,18 @@ def render_html_dashboard(
             f"+24h {format_number(fc_by_h.get(24), '.0f')} / +48h {format_number(fc_by_h.get(48), '.0f')} / "
             f"+72h {format_number(fc_by_h.get(72), '.0f')} km/s"
         )
+        huxt_arrs = [a for a in (huxt_ctx.get("cme_arrivals_huxt") or ()) if isinstance(a, dict)]
+        huxt_cme_str = ""
+        if huxt_arrs:
+            first_arr = huxt_arrs[0]
+            huxt_cme_str = (
+                f" | ConeCME arrival: {format_number(first_arr.get('lead_hours'), '+.0f')}h "
+                f"({format_number(first_arr.get('huxt_peak_speed_kms'), '.0f')} km/s)"
+            )
         huxt_meta = (
             f"Ambient mean: {format_number(huxt_ctx.get('mean_ambient_wind_kms'), '.0f')} km/s | "
             f"SIR/CIR steepening: {'YES' if huxt_ctx.get('stream_interaction_detected') else 'NO'}"
+            f"{huxt_cme_str}"
         )
     else:
         huxt_line = "Unavailable"
@@ -1521,7 +1531,7 @@ def render_html_dashboard(
         f'<div class="card"><h3>HUXt Solar Wind Model (Context-Only)</h3>'
         f'<p><strong>{_esc(huxt_line)}</strong></p>'
         f'<p class="muted">{_esc(huxt_meta)}</p>'
-        f'<p class="muted">Owens et al. (2020) 2D upwind solver (30 R_sun &rarr; 1.2 AU) &middot; excluded from risk weights</p></div>'
+        f'<p class="muted">Barnard &amp; Owens (2022) HUXt (Front. Phys. 10:1005621, 30&rarr;240 R_sun, ConeCME) &middot; excluded from risk weights</p></div>'
         f'<div class="card"><h3>GEO &gt;=2 MeV Electrons (Charging Watch)</h3>'
         f'<div class="card-value">{_esc(geo_el_val)}</div>'
         f'<p class="muted">{_esc(geo_el_meta)}</p>'
@@ -1531,6 +1541,7 @@ def render_html_dashboard(
         f'<p class="muted">{_esc(eg_meta)}</p>'
         f'<p class="muted">1D layered Wait (1954) MT screening &middot; regional INTERMAGNET proxy &middot; Red Sea/Med coasts may amplify E ~2x-5x &middot; excluded from risk weights</p></div>'
         f'<div class="card"><h3>Science &amp; Open-Source Credits</h3>'
+        f'<p><strong>HUXt</strong> (<a href="https://www.frontiersin.org/journals/physics/articles/10.3389/fphy.2022.1005621/full" target="_blank" rel="noopener noreferrer">Barnard &amp; Owens, 2022, Front. Phys. 10:1005621</a> &middot; <a href="https://github.com/University-of-Reading-Space-Science/HUXt" target="_blank" rel="noopener noreferrer">Univ. of Reading, MIT</a>)</p>'
         f'<p><strong>CME-Forge</strong> (<a href="https://github.com/talwindersinghphd/CME-Forge" target="_blank" rel="noopener noreferrer">Talwinder Singh, MIT &copy; 2026</a>)</p>'
         f'<p class="muted">Inspired our DBM uncertainty envelope, N-S meridional slice, and merged LASCO C2+C3 NRGF plate. Upstream: Johan von Forstner (<code>gcs_python</code>), NOAA SWPC PyCAT, Morgan et al. (2006) NRGF.</p>'
         f'<p class="muted">UX inspiration: APMSS, HamDash, Ohio EMA / ArcGIS, SpaceWeatherLive.</p></div>'
@@ -1722,7 +1733,7 @@ def render_html_dashboard(
         '<div id="cme-ecliptic-card" class="ecliptic-card">'
         '<div class="plate-header">'
         '<div><strong>Top-View Heliocentric Ecliptic CME &amp; HUXt Solar Wind Propagation</strong>'
-        '<span class="muted ecliptic-sub">Analytical Vrsnak Drag-Based Model (21.5 R_sun &rarr; 1 AU) + HUXt ambient Parker-spiral wind field</span></div>'
+        '<span class="muted ecliptic-sub">Analytical Vrsnak Drag-Based Model (21.5 R_sun &rarr; 1 AU) + Barnard &amp; Owens (2022) HUXt ambient Parker-spiral wind field &amp; ConeCME solver</span></div>'
         '<span id="ecliptic-time-readout" class="mono-pill">NOW</span>'
         '</div>'
         '<div class="ecliptic-canvas-wrap"><canvas id="cme-ecliptic-canvas" width="900" height="440" aria-label="Top-view Sun-to-Earth CME propagation animation"></canvas></div>'

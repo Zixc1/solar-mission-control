@@ -24,7 +24,7 @@ from solar_mission_control.science.historical_analogs import (
     find_storm_analogs,
     load_historical_storms,
 )
-from solar_mission_control.science.huxt_model import run_huxt_solar_wind
+from solar_mission_control.science.huxt_model import HUXT_CREDITS, ConeCME, run_huxt_solar_wind
 from solar_mission_control.science.magnetopause import MagnetopauseResult, shue_magnetopause_standoff
 from solar_mission_control.science.operational_context import (
     build_active_region_disc_data,
@@ -41,7 +41,9 @@ from solar_mission_control.science.shock_analysis import ShockDetection, detect_
 __all__ = [
     "AuroralScreening",
     "CMEGeometryScreening",
+    "ConeCME",
     "EGYPT_CONDUCTIVITY_PROVINCES",
+    "HUXT_CREDITS",
     "MagnetopauseResult",
     "ShockDetection",
     "acquire_egypt_geoelectric_plate",

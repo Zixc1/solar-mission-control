@@ -637,6 +637,9 @@ class TestReportConsistency(unittest.TestCase):
         self.assertIn('id="ecliptic-cone-btn"', htm)
         self.assertIn("Talwinder Singh", htm)
         self.assertIn("CME-Forge", htm)
+        self.assertIn("Barnard", htm)
+        self.assertIn("10.3389/fphy.2022.1005621", htm)
+        self.assertIn("University-of-Reading-Space-Science/HUXt", htm)
         self.assertIn('class="reading-guide"', htm)
         self.assertIn("ar_disc.js", htm)
         for script_open in re.findall(r"<script\b[^>]*>", htm, flags=re.IGNORECASE):

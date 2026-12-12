@@ -530,7 +530,7 @@ class AssessmentCycle:
             kp=kp_val,
             reference_time=now,
         )
-        huxt_dict = run_huxt_solar_wind(obs_sw, reference_time=now)
+        huxt_dict = run_huxt_solar_wind(obs_sw, reference_time=now, cmes=cme_arrivals)
         ar_disc = build_active_region_disc_data(acquired.active_regions)
         quiet_context = summarize_quiet_day_context(acquired.events, xr_val, now)
         forecast_audit = build_forecast_vs_observed_audit(
