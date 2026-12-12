@@ -567,6 +567,21 @@ class TestReportConsistency(unittest.TestCase):
                 ],
                 "ecliptic_ring_speeds_kms": [410.0] * 36,
             },
+            "solar_mach": {
+                "available": True,
+                "context_only": True,
+                "excluded_from_risk": True,
+                "solar_wind_speed_kms": 410.0,
+                "reference_source_label": "AR 4589 (S12W30)",
+                "reference_lon_deg": 30.0,
+                "earth_footpoint_lon_deg": 59.2,
+                "earth_delta_phi_deg": 29.2,
+                "earth_sep_connectivity": "MODERATELY_CONNECTED",
+                "spacecraft": [
+                    {"id": "Earth", "r_au": 1.0, "lon_hee_deg": 0.0, "footpoint_lon_deg": 59.2, "color": "#38bdf8"},
+                    {"id": "SolO", "r_au": 0.65, "lon_hee_deg": 45.0, "footpoint_lon_deg": 83.5, "color": "#34d399"},
+                ],
+            },
         }
         snap = build_report_snapshot(
             run_id="run-peer-fixes",
@@ -640,6 +655,14 @@ class TestReportConsistency(unittest.TestCase):
         self.assertIn("Barnard", htm)
         self.assertIn("10.3389/fphy.2022.1005621", htm)
         self.assertIn("University-of-Reading-Space-Science/HUXt", htm)
+        self.assertIn("Solar-MACH Magnetic Connectivity", htm)
+        self.assertIn("Gieseler", htm)
+        self.assertIn("10.3389/fspas.2022.1058810", htm)
+        self.assertIn("heliopython.org/pyhc-docs", htm)
+        css_path = Path(__file__).resolve().parents[2] / "src" / "solar_mission_control" / "assets" / "static" / "css" / "dashboard.css"
+        css_text = css_path.read_text(encoding="utf-8")
+        self.assertIn(".interactive-chart-stage[hidden]", css_text)
+        self.assertIn("body.situation-room-mode .quickview-grid", css_text)
         self.assertIn('class="reading-guide"', htm)
         self.assertIn("ar_disc.js", htm)
         for script_open in re.findall(r"<script\b[^>]*>", htm, flags=re.IGNORECASE):

@@ -197,6 +197,8 @@ python -m unittest discover -s tests/security -t . -p "test_*.py"
 ## Scientific References & Credits
 
 ### Credits & Attribution
+- **Solar-MACH ([solar-mach.github.io](https://solar-mach.github.io/) · [jgieseler/solarmach](https://github.com/jgieseler/solarmach))**: Credit to **Jan Gieseler et al. (2023)** (*Frontiers in Astronomy and Space Sciences*, 9:1058810, [DOI: 10.3389/fspas.2022.1058810](https://doi.org/10.3389/fspas.2022.1058810), BSD-3-Clause) for the multi-spacecraft Parker-spiral magnetic footpoint and SEP connectivity screening across Earth, STEREO-A, Solar Orbiter, Parker Solar Probe, and BepiColombo.
+- **PyHC Ecosystem ([heliopython.org/pyhc-docs](https://heliopython.org/pyhc-docs/))**: Built in alignment with the **Python in Heliophysics Community (PyHC)** standards alongside SunPy, `sunkit-instruments`, `ndcube`, `PySPEDAS`, `cdflib`, HUXt, and Solar-MACH.
 - **HUXt ([University-of-Reading-Space-Science/HUXt](https://github.com/University-of-Reading-Space-Science/HUXt))**: Credit to **Luke Barnard & Mathew Owens (2022)** (*Frontiers in Physics*, 10:1005621, [DOI: 10.3389/fphy.2022.1005621](https://www.frontiersin.org/journals/physics/articles/10.3389/fphy.2022.1005621/full), University of Reading Space Science, MIT-licensed) for the 1D/2D upwind inviscid-Burgers solar wind, residual coronal acceleration (`α=0.15`, `r_h=50 R_sun`), and `ConeCME` propagation formulation (`30 → 240 R_sun`).
 - **CME-Forge ([talwindersinghphd/CME-Forge](https://github.com/talwindersinghphd/CME-Forge))**: Credit to **Dr. Talwinder Singh** ([@talwindersinghphd](https://github.com/talwindersinghphd), MIT-licensed, Copyright © 2026 Talwinder Singh) for inspiring Solar Mission Control's DBM uncertainty-ensemble envelope, N–S meridional CME slice, rounded GCS-style front rendering, and merged `LASCO C2+C3` NRGF composite coronagraph plate.
 - **Upstream Scientific & Open-Source Foundations**:
@@ -217,7 +219,8 @@ python -m unittest discover -s tests/security -t . -p "test_*.py"
 8. Barnard, L., & Owens, M. (2022). *HUXt—An open source, computationally efficient reduced-physics solar wind model, written in Python*. Frontiers in Physics, 10, 1005621. https://doi.org/10.3389/fphy.2022.1005621
 9. Owens, M. J., Lang, M., Barnard, L., Riley, P., Ben-Nun, M., Scott, C. J., et al. (2020). *A computationally efficient, time-dependent model of the solar wind for use as a surrogate to three-dimensional numerical magnetohydrodynamic simulations*. Solar Physics, 295(3), 43.
 10. Riley, P., & Lionello, R. (2011). *Mapping solar wind streams from the Sun to 1 AU: A comparison of techniques*. Solar Physics, 270(2), 575–592.
-11. **2025–2026 Literature Catalog**: See [2025–2026 Space Weather Literature & Feature Roadmap](docs/scientific_references_2025_2026.md) for recent flare topology (SHARP/PIL, winding/helicity), halo-CME, SEP (Type-III/SEPNET), and geomagnetic-storm (prolonged southward IMF, HELIOSICA, upstream SolO) references.
+11. Gieseler, J., Dresing, N., Palmroos, C., von Forstner, J. L. F., Price, D. J., Vainio, R., et al. (2023). *Solar-MACH: An open-source tool to analyze solar magnetic connection configurations*. Frontiers in Astronomy and Space Sciences, 9, 1058810. https://doi.org/10.3389/fspas.2022.1058810
+12. **2025–2026 Literature Catalog**: See [2025–2026 Space Weather Literature & Feature Roadmap](docs/scientific_references_2025_2026.md) for recent flare topology (SHARP/PIL, winding/helicity), halo-CME, SEP (Type-III/SEPNET), and geomagnetic-storm (prolonged southward IMF, HELIOSICA, upstream SolO) references.
 
 ---
 

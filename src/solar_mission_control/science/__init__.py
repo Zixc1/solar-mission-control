@@ -37,6 +37,11 @@ from solar_mission_control.science.operational_context import (
 )
 from solar_mission_control.science.physics_nowcast import build_physics_nowcast_advisory, propagate_l1_to_earth
 from solar_mission_control.science.shock_analysis import ShockDetection, detect_interplanetary_shock, magnetic_coplanarity
+from solar_mission_control.science.solar_mach import (
+    SOLAR_MACH_CREDITS,
+    compute_solar_mach_connectivity,
+    parker_spiral_footpoint_deg,
+)
 
 __all__ = [
     "AuroralScreening",
@@ -44,6 +49,7 @@ __all__ = [
     "ConeCME",
     "EGYPT_CONDUCTIVITY_PROVINCES",
     "HUXT_CREDITS",
+    "SOLAR_MACH_CREDITS",
     "MagnetopauseResult",
     "ShockDetection",
     "acquire_egypt_geoelectric_plate",
@@ -59,6 +65,7 @@ __all__ = [
     "summarize_quiet_day_context",
     "compute_1d_geoelectric_timeseries",
     "compute_magnetosphere_coupling",
+    "compute_solar_mach_connectivity",
     "dawn_dusk_electric_field_mv_m",
     "dbm_radius_au",
     "dbm_transit_hours",
@@ -72,6 +79,7 @@ __all__ = [
     "load_historical_storms",
     "magnetic_coplanarity",
     "newell_coupling",
+    "parker_spiral_footpoint_deg",
     "render_egypt_geoelectric_plate",
     "run_huxt_solar_wind",
     "screen_cme_geometry",

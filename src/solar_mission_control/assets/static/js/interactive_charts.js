@@ -674,8 +674,9 @@
         const pts2 = pan.arr2 ? indexed.map(function (it) { return { x: it.x, y: pan.arr2[it.i] }; }) : [];
 
         const allVals = pts1.concat(pts2).map(function (p) { return p.y; }).filter(validNum);
+        const magLim = allVals.length ? Math.max(5, Math.ceil(Math.max.apply(null, allVals.map(Math.abs)) * 1.25)) : 10;
         let dom = pan.bipolar
-          ? (allVals.length ? [-Math.max(5, Math.ceil(Math.max.apply(null, allVals.map(Math.abs)))), Math.max(5, Math.ceil(Math.max.apply(null, allVals.map(Math.abs))))] : [-10, 10])
+          ? [-magLim, magLim]
           : computeAutoY(allVals, 0.14, !pan.log);
         const yFn = function (v) { return box.y + ((dom[1] - v) / (dom[1] - dom[0])) * box.h; };
 
@@ -733,10 +734,17 @@
           }
         }
 
-        c.fillStyle = T.ink;
+        c.save();
         c.font = "600 10.5px system-ui, sans-serif";
         c.textAlign = "left";
-        c.fillText(pan.title, box.x + 8, box.y + 13);
+        const lblW = Math.ceil(c.measureText(pan.title).width);
+        c.fillStyle = document.body.classList.contains("theme-light")
+          ? "rgba(248, 250, 252, 0.88)"
+          : "rgba(8, 10, 15, 0.82)";
+        c.fillRect(box.x + 5, box.y + 3, lblW + 8, 13);
+        c.fillStyle = T.ink;
+        c.fillText(pan.title, box.x + 9, box.y + 13);
+        c.restore();
 
         pan._dom = dom;
         pan._box = box;
@@ -1765,12 +1773,15 @@
           card.querySelectorAll(".chart-view-btn").forEach(function (b) {
             b.classList.toggle("active", b === btn);
           });
+          const modeBadge = card.querySelector(".plate-badge, .mode-badge");
           if (view === "static") {
             stage.hidden = true;
             if (pngWrap) pngWrap.hidden = false;
+            if (modeBadge && /interactive/i.test(modeBadge.textContent || "")) modeBadge.textContent = "STATIC PNG";
           } else {
             if (pngWrap) pngWrap.hidden = true;
             stage.hidden = false;
+            if (modeBadge && /static/i.test(modeBadge.textContent || "")) modeBadge.textContent = "INTERACTIVE";
             if (typeof stage.__smcRedraw === "function") stage.__smcRedraw();
           }
         });

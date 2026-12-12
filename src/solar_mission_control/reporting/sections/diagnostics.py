@@ -16,6 +16,7 @@ def build_diagnostics_section(snapshot_data: Dict[str, Any]) -> Dict[str, Any]:
         "coupling": diag.get("coupling") or {"available": False},
         "physics_nowcast": diag.get("physics_nowcast") or {"available": False},
         "huxt_solar_wind": diag.get("huxt_solar_wind") or {"available": False},
+        "solar_mach": diag.get("solar_mach") or {"available": False},
         "geo_electrons": diag.get("geo_electrons") or {"available": False},
         "operational_read": diag.get("operational_read") or {},
         "quiet_context": diag.get("quiet_context") or {},

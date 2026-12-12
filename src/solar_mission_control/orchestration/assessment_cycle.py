@@ -36,6 +36,7 @@ from solar_mission_control.science.cme_uncertainty import estimate_cme_arrival_u
 from solar_mission_control.science.coupling import compute_magnetosphere_coupling, dynamic_pressure_npa, newell_coupling
 from solar_mission_control.science.historical_analogs import find_nearest_storm_analog, find_storm_analogs
 from solar_mission_control.science.huxt_model import run_huxt_solar_wind
+from solar_mission_control.science.solar_mach import compute_solar_mach_connectivity
 from solar_mission_control.science.magnetopause import shue_magnetopause_standoff
 from solar_mission_control.science.operational_context import (
     build_active_region_disc_data,
@@ -532,6 +533,12 @@ class AssessmentCycle:
         )
         huxt_dict = run_huxt_solar_wind(obs_sw, reference_time=now, cmes=cme_arrivals)
         ar_disc = build_active_region_disc_data(acquired.active_regions)
+        solar_mach_dict = compute_solar_mach_connectivity(
+            sp,
+            reference_time=now,
+            active_regions_disc=ar_disc,
+            cme_arrivals=cme_arrivals,
+        )
         quiet_context = summarize_quiet_day_context(acquired.events, xr_val, now)
         forecast_audit = build_forecast_vs_observed_audit(
             acquired.kp, acquired.kp_forecasts, acquired.probabilities, acquired.events, now
@@ -557,6 +564,7 @@ class AssessmentCycle:
             "coupling": coup_dict,
             "physics_nowcast": phys_nowcast,
             "huxt_solar_wind": huxt_dict,
+            "solar_mach": solar_mach_dict,
             "geo_electrons": geo_electrons,
             "operational_read": operational_read,
             "quiet_context": quiet_context,

@@ -928,6 +928,7 @@ def _build_cme_ecliptic_payload(snap: Dict[str, Any], diag: Dict[str, Any], evs:
         "huxt_ecliptic_ring_speeds_kms": list(huxt.get("ecliptic_ring_speeds_kms") or ()),
         "huxt_forecast_series": list(huxt.get("forecast_series") or ()),
         "huxt_cme_arrivals": list(huxt.get("cme_arrivals_huxt") or ()),
+        "solar_mach": diag.get("solar_mach") or {},
         "cmes": cmes_out,
     }
 
@@ -1467,6 +1468,35 @@ def render_html_dashboard(
         huxt_line = "Unavailable"
         huxt_meta = str(huxt_ctx.get("reason") or "Awaiting L1 solar wind observations")
 
+    mach_ctx = diag.get("solar_mach") or {}
+    if mach_ctx.get("available"):
+        e_foot = mach_ctx.get("earth_footpoint_lon_deg")
+        e_foot_str = (
+            f"W{abs(float(e_foot)):.1f}°" if is_finite_number(e_foot) and float(e_foot) >= 0
+            else (f"E{abs(float(e_foot)):.1f}°" if is_finite_number(e_foot) else "N/A")
+        )
+        conn_str = str(mach_ctx.get("earth_sep_connectivity") or "NO_ACTIVE_SOURCE").replace("_", " ")
+        ref_lbl = mach_ctx.get("reference_source_label")
+        dphi = mach_ctx.get("earth_delta_phi_deg")
+        if ref_lbl and is_finite_number(dphi):
+            mach_line = f"Earth Footpoint: {e_foot_str} · {conn_str}"
+            mach_sub = f"Target: {ref_lbl} (Δφ {float(dphi):+.1f}°) | V_sw: {format_number(mach_ctx.get('solar_wind_speed_kms'), '.0f')} km/s"
+        else:
+            mach_line = f"Earth Footpoint: {e_foot_str} · {conn_str}"
+            mach_sub = f"V_sw: {format_number(mach_ctx.get('solar_wind_speed_kms'), '.0f')} km/s"
+        sc_parts = []
+        for sc in (mach_ctx.get("spacecraft") or ()):
+            if not isinstance(sc, dict) or sc.get("id") == "Earth":
+                continue
+            fl = sc.get("footpoint_lon_deg")
+            fl_s = f"W{abs(float(fl)):.0f}°" if is_finite_number(fl) and float(fl) >= 0 else (f"E{abs(float(fl)):.0f}°" if is_finite_number(fl) else "?")
+            sc_parts.append(f"{sc.get('id', '?')} {format_number(sc.get('r_au'), '.2f')}AU→{fl_s}")
+        mach_bodies = " | ".join(sc_parts)
+    else:
+        mach_line = "Unavailable"
+        mach_sub = "Awaiting Parker-spiral connectivity screening"
+        mach_bodies = ""
+
     geo_el = diag.get("geo_electrons") or {}
     if geo_el.get("available"):
         geo_el_val = f"{format_number(geo_el.get('flux_2mev_pfu'), '.0f')} pfu"
@@ -1532,6 +1562,11 @@ def render_html_dashboard(
         f'<p><strong>{_esc(huxt_line)}</strong></p>'
         f'<p class="muted">{_esc(huxt_meta)}</p>'
         f'<p class="muted">Barnard &amp; Owens (2022) HUXt (Front. Phys. 10:1005621, 30&rarr;240 R_sun, ConeCME) &middot; excluded from risk weights</p></div>'
+        f'<div class="card"><h3>Solar-MACH Magnetic Connectivity (Context-Only)</h3>'
+        f'<p><strong>{_esc(mach_line)}</strong></p>'
+        f'<p class="muted">{_esc(mach_sub)}</p>'
+        f'<p class="muted">{_esc(mach_bodies)}</p>'
+        f'<p class="muted">Solar-MACH Parker-spiral screening (<a href="https://doi.org/10.3389/fspas.2022.1058810" target="_blank" rel="noopener noreferrer">Gieseler et al. 2023</a>) &middot; excluded from risk weights</p></div>'
         f'<div class="card"><h3>GEO &gt;=2 MeV Electrons (Charging Watch)</h3>'
         f'<div class="card-value">{_esc(geo_el_val)}</div>'
         f'<p class="muted">{_esc(geo_el_meta)}</p>'
@@ -1542,8 +1577,9 @@ def render_html_dashboard(
         f'<p class="muted">1D layered Wait (1954) MT screening &middot; regional INTERMAGNET proxy &middot; Red Sea/Med coasts may amplify E ~2x-5x &middot; excluded from risk weights</p></div>'
         f'<div class="card"><h3>Science &amp; Open-Source Credits</h3>'
         f'<p><strong>HUXt</strong> (<a href="https://www.frontiersin.org/journals/physics/articles/10.3389/fphy.2022.1005621/full" target="_blank" rel="noopener noreferrer">Barnard &amp; Owens, 2022, Front. Phys. 10:1005621</a> &middot; <a href="https://github.com/University-of-Reading-Space-Science/HUXt" target="_blank" rel="noopener noreferrer">Univ. of Reading, MIT</a>)</p>'
+        f'<p><strong>Solar-MACH</strong> (<a href="https://doi.org/10.3389/fspas.2022.1058810" target="_blank" rel="noopener noreferrer">Gieseler et al., 2023, Front. Astron. Space Sci. 9:1058810</a> &middot; <a href="https://solar-mach.github.io/" target="_blank" rel="noopener noreferrer">solar-mach.github.io</a>, BSD-3-Clause)</p>'
         f'<p><strong>CME-Forge</strong> (<a href="https://github.com/talwindersinghphd/CME-Forge" target="_blank" rel="noopener noreferrer">Talwinder Singh, MIT &copy; 2026</a>)</p>'
-        f'<p class="muted">Inspired our DBM uncertainty envelope, N-S meridional slice, and merged LASCO C2+C3 NRGF plate. Upstream: Johan von Forstner (<code>gcs_python</code>), NOAA SWPC PyCAT, Morgan et al. (2006) NRGF.</p>'
+        f'<p class="muted">Ecosystem: <a href="https://heliopython.org/pyhc-docs/" target="_blank" rel="noopener noreferrer">PyHC (Python in Heliophysics Community)</a>, SunPy, <code>ndcube</code>. Upstream: Johan von Forstner (<code>gcs_python</code>), NOAA SWPC PyCAT, Morgan et al. (2006) NRGF.</p>'
         f'<p class="muted">UX inspiration: APMSS, HamDash, Ohio EMA / ArcGIS, SpaceWeatherLive.</p></div>'
     )
     reading_guide_html = (
@@ -1733,7 +1769,7 @@ def render_html_dashboard(
         '<div id="cme-ecliptic-card" class="ecliptic-card">'
         '<div class="plate-header">'
         '<div><strong>Top-View Heliocentric Ecliptic CME &amp; HUXt Solar Wind Propagation</strong>'
-        '<span class="muted ecliptic-sub">Analytical Vrsnak Drag-Based Model (21.5 R_sun &rarr; 1 AU) + Barnard &amp; Owens (2022) HUXt ambient Parker-spiral wind field &amp; ConeCME solver</span></div>'
+        '<span class="muted ecliptic-sub">Analytical Vrsnak Drag-Based Model (21.5 R_sun &rarr; 1 AU) + Barnard &amp; Owens (2022) HUXt wind field + Solar-MACH Parker-spiral connectivity</span></div>'
         '<span id="ecliptic-time-readout" class="mono-pill">NOW</span>'
         '</div>'
         '<div class="ecliptic-canvas-wrap"><canvas id="cme-ecliptic-canvas" width="900" height="440" aria-label="Top-view Sun-to-Earth CME propagation animation"></canvas></div>'

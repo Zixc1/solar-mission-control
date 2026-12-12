@@ -1,5 +1,6 @@
-/* Top-View Heliocentric Ecliptic + Side-View Meridional CME Animator (DBM Ensemble + HUXt Ambient Wind).
+/* Top-View Heliocentric Ecliptic + Side-View Meridional CME Animator (DBM Ensemble + HUXt Ambient Wind + Solar-MACH Connectivity).
  * HUXt reduced-physics upwind solar wind & ConeCME formulation: Barnard & Owens (2022), Front. Phys. 10:1005621 (Univ. of Reading, MIT).
+ * Solar-MACH Parker-spiral magnetic connectivity: Gieseler et al. (2023), Front. Astron. Space Sci. 9:1058810 (BSD-3-Clause) & PyHC.
  * Ensemble & rounded GCS/cone front visualization inspired by CME-Forge (Talwinder Singh, MIT) & NOAA PyCAT. */
 (function () {
   "use strict";
@@ -40,6 +41,8 @@
   const ambientW = Number(payload.ambient_wind_kms) > 0 ? Number(payload.ambient_wind_kms) : 400;
   const stereoLonDeg = Number.isFinite(Number(payload.stereo_a_lon_deg)) ? Number(payload.stereo_a_lon_deg) : -25;
   const ringSpeeds = Array.isArray(payload.huxt_ecliptic_ring_speeds_kms) ? payload.huxt_ecliptic_ring_speeds_kms : [];
+  const solarMach = (payload.solar_mach && typeof payload.solar_mach === "object") ? payload.solar_mach : {};
+  const machBodies = Array.isArray(solarMach.spacecraft) ? solarMach.spacecraft : [];
   const cmes = Array.isArray(payload.cmes) ? payload.cmes : [];
 
   let offsetHours = 0;
@@ -311,6 +314,54 @@
     ctx.fillStyle = "#e9d5ff";
     ctx.font = "10.5px ui-monospace, monospace";
     ctx.fillText("STEREO-A", sx + 8, sy + 3);
+
+    // Solar-MACH Parker spiral connectivity lines & inner-heliosphere spacecraft (SolO, PSP, BepiColombo)
+    const machVsw = Number(solarMach.solar_wind_speed_kms) > 180 ? Number(solarMach.solar_wind_speed_kms) : ambientW;
+    const OMEGA_CARR = (2 * Math.PI) / (25.38 * 86400);
+    machBodies.forEach(function (sc) {
+      if (!sc || !Number.isFinite(Number(sc.r_au)) || !Number.isFinite(Number(sc.lon_hee_deg))) return;
+      const rSc = Number(sc.r_au);
+      const lonScRad = (Number(sc.lon_hee_deg) * Math.PI) / 180;
+      const col = sc.color || "#94a3b8";
+      ctx.save();
+      ctx.beginPath();
+      ctx.setLineDash([3, 3]);
+      for (let s = 0; s <= 20; s++) {
+        const rPt = 0.02 + (s / 20) * Math.max(0.05, rSc - 0.02);
+        const dKm = (rSc - rPt) * AU_KM;
+        const phi = lonScRad + (OMEGA_CARR * dKm) / Math.max(220, machVsw);
+        const px = cx + rPt * scalePx * Math.cos(phi);
+        const py = cy - rPt * scalePx * Math.sin(phi);
+        if (s === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.strokeStyle = col;
+      ctx.globalAlpha = 0.55;
+      ctx.lineWidth = 1.1;
+      ctx.stroke();
+      ctx.restore();
+
+      if (sc.id && sc.id !== "Earth" && sc.id !== "STEREO-A") {
+        const bx = cx + rSc * scalePx * Math.cos(lonScRad);
+        const by = cy - rSc * scalePx * Math.sin(lonScRad);
+        ctx.fillStyle = col;
+        ctx.beginPath();
+        ctx.arc(bx, by, 3.8, 0, Math.PI * 2);
+        ctx.fill();
+        drawLabelPill(ctx, sc.id, bx + 6, by + 3, "left", col);
+      }
+    });
+    if (Number.isFinite(Number(solarMach.reference_lon_deg))) {
+      const refRad = (Number(solarMach.reference_lon_deg) * Math.PI) / 180;
+      ctx.save();
+      ctx.strokeStyle = "#fde047";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(cx + 8 * Math.cos(refRad), cy - 8 * Math.sin(refRad));
+      ctx.lineTo(cx + 20 * Math.cos(refRad), cy - 20 * Math.sin(refRad));
+      ctx.stroke();
+      ctx.restore();
+    }
 
     // 2. Side-View Meridional N-S Cross-Section (Right Panel)
     if (splitSide) {

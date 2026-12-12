@@ -143,13 +143,21 @@ def build_lasco_c2_c3_composite_plate(
         return None
 
 
+def _is_valid_coronagraph_frame(arr: np.ndarray) -> bool:
+    """Reject empty or bottom-truncated black SWPC coronagraph JPEGs."""
+    if arr.ndim != 2 or arr.shape[0] < 64 or arr.shape[1] < 64:
+        return False
+    bottom_half = arr[arr.shape[0] // 2 :, :]
+    return float(np.mean(bottom_half)) >= 3.0 and float(np.std(bottom_half)) >= 2.0
+
+
 def acquire_lasco_c2_running_diff_plate(
     output_dir: Path,
     *,
     timeout_seconds: float = 15.0,
     network_enabled: bool = True,
 ) -> Optional[Dict[str, Any]]:
-    """Fetch latest & prior LASCO C2 frames from SWPC animation index and render a running-difference PNG."""
+    """Fetch latest & prior valid LASCO C2 frames from SWPC animation index and render a running-difference PNG."""
     if not network_enabled:
         return None
     try:
@@ -162,28 +170,54 @@ def acquire_lasco_c2_running_diff_plate(
             items = json.loads(resp.read().decode("utf-8", "replace"))
         if not isinstance(items, list) or len(items) < 4:
             return None
-        latest_rel = str(items[-1].get("url") or "")
-        prev_rel = str(items[-4].get("url") or "")
-        if not latest_rel or not prev_rel:
-            return None
 
         output_dir.mkdir(parents=True, exist_ok=True)
         latest_tmp = output_dir / "_tmp_c2_latest.jpg"
         prev_tmp = output_dir / "_tmp_c2_prev.jpg"
-        dl1 = download_image("lasco_c2_diff_latest", _SWPC_BASE + latest_rel, latest_tmp, timeout_seconds=timeout_seconds, network_enabled=True)
-        dl2 = download_image("lasco_c2_diff_prev", _SWPC_BASE + prev_rel, prev_tmp, timeout_seconds=timeout_seconds, network_enabled=True)
         try:
-            if not (dl1.ok and dl2.ok and latest_tmp.is_file() and prev_tmp.is_file()):
+            arr_new: Optional[np.ndarray] = None
+            obs_time_utc: Optional[str] = None
+            latest_idx = -1
+            for idx in range(len(items) - 1, max(-1, len(items) - 9), -1):
+                rel = str((items[idx] or {}).get("url") or "")
+                if not rel:
+                    continue
+                dl1 = download_image("lasco_c2_diff_latest", _SWPC_BASE + rel, latest_tmp, timeout_seconds=timeout_seconds, network_enabled=True)
+                if not (dl1.ok and latest_tmp.is_file()):
+                    continue
+                with Image.open(latest_tmp) as im_new:
+                    cand = np.asarray(im_new.convert("L"), dtype=np.float32)
+                if _is_valid_coronagraph_frame(cand):
+                    arr_new = cand
+                    obs_time_utc = dl1.observation_time_utc
+                    latest_idx = idx
+                    break
+            if arr_new is None or latest_idx < 1:
                 return None
-            with Image.open(latest_tmp) as im_new, Image.open(prev_tmp) as im_old:
-                arr_new = np.asarray(im_new.convert("L"), dtype=np.float32)
-                if im_old.size != im_new.size:
-                    im_old = im_old.resize(im_new.size)
-                arr_old = np.asarray(im_old.convert("L"), dtype=np.float32)
+
+            arr_old: Optional[np.ndarray] = None
+            for offset in (3, 4, 2, 5, 6, 7, 8):
+                p_idx = latest_idx - offset
+                if p_idx < 0:
+                    continue
+                rel_p = str((items[p_idx] or {}).get("url") or "")
+                if not rel_p:
+                    continue
+                dl2 = download_image("lasco_c2_diff_prev", _SWPC_BASE + rel_p, prev_tmp, timeout_seconds=timeout_seconds, network_enabled=True)
+                if not (dl2.ok and prev_tmp.is_file()):
+                    continue
+                with Image.open(prev_tmp) as im_old:
+                    if im_old.size != (arr_new.shape[1], arr_new.shape[0]):
+                        im_old = im_old.resize((arr_new.shape[1], arr_new.shape[0]))
+                    cand_old = np.asarray(im_old.convert("L"), dtype=np.float32)
+                if _is_valid_coronagraph_frame(cand_old) and float(np.std(arr_new - cand_old)) >= 1.2:
+                    arr_old = cand_old
+                    break
+            if arr_old is None:
+                return None
 
             diff = arr_new - arr_old
-            sd = float(np.std(diff))
-            lim = max(12.0, 2.8 * sd)
+            lim = max(10.0, float(np.percentile(np.abs(diff), 98)))
             norm = np.clip(diff / lim, -1.0, 1.0)
 
             # High-contrast bipolar difference palette: brightening = warm cyan-white, dimming = slate-blue
@@ -195,8 +229,11 @@ def acquire_lasco_c2_running_diff_plate(
             rgb[..., 1] = np.clip(122 + 125 * pos - 40 * neg, 0, 255).astype(np.uint8)
             rgb[..., 2] = np.clip(136 + 90 * pos + 65 * neg, 0, 255).astype(np.uint8)
 
-            img = Image.fromarray(rgb, mode="RGB")
+            img = Image.fromarray(rgb)
             draw = ImageDraw.Draw(img)
+            cx, cy = (w - 1) * 0.5, (h - 1) * 0.5
+            r_occ = min(w, h) * 0.14
+            draw.ellipse([cx - r_occ, cy - r_occ, cx + r_occ, cy + r_occ], outline=(245, 158, 11), width=1)
             draw.text((10, 8), "SOHO/LASCO C2 Running Difference (Halo CME Edge Detector)", fill=(248, 250, 252))
 
             out_path = output_dir / "lasco_c2_diff.png"
@@ -208,7 +245,7 @@ def acquire_lasco_c2_running_diff_plate(
                 "category": "lasco",
                 "source": "SOHO/LASCO C2 SWPC Running Difference",
                 "method": "running_difference",
-                "observation_time_utc": dl1.observation_time_utc,
+                "observation_time_utc": obs_time_utc,
                 "filename": out_path.name,
                 "staged_path": str(out_path),
                 "source_dimensions": f"{w} x {h}",

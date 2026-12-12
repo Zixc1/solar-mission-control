@@ -143,3 +143,15 @@ class TestRoadmapFeatures(unittest.TestCase):
             self.assertIsNotNone(plate)
             self.assertEqual(plate["key"], "lasco_c2_c3_composite")
             self.assertTrue((out_dir / "lasco_c2_c3_composite.png").is_file())
+
+    def test_lasco_running_diff_rejects_truncated_black_bottom_frame(self) -> None:
+        import numpy as np
+        from solar_mission_control.providers.sunpy.coronagraph_composite import _is_valid_coronagraph_frame
+
+        good = np.full((128, 128), 60.0, dtype=np.float32)
+        good[80:110, 40:90] = 140.0
+        self.assertTrue(_is_valid_coronagraph_frame(good))
+
+        truncated = np.zeros((128, 128), dtype=np.float32)
+        truncated[:16, :] = 120.0
+        self.assertFalse(_is_valid_coronagraph_frame(truncated))
