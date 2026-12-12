@@ -920,6 +920,36 @@ def _build_cme_ecliptic_payload(snap: Dict[str, Any], diag: Dict[str, Any], evs:
                 "method": "Catalogued CME",
             }
     cmes_out = sorted(merged.values(), key=lambda x: str(x.get("start_time") or ""))[-8:]
+
+    mp = diag.get("magnetopause") or {}
+    sw_sp = float(sw["speed"]) if is_finite_number(sw.get("speed")) else None
+    sw_den = float(sw["density"]) if is_finite_number(sw.get("density")) else None
+    sw_bz = float(sw["bz"]) if is_finite_number(sw.get("bz")) else None
+    pdyn = (
+        float(mp["dynamic_pressure_npa"])
+        if is_finite_number(mp.get("dynamic_pressure_npa"))
+        else (round(1.6726e-6 * sw_den * sw_sp * sw_sp, 3) if (sw_sp is not None and sw_den is not None) else None)
+    )
+    mp_payload = {
+        "standoff_re": round(float(mp["standoff_re"]), 2) if is_finite_number(mp.get("standoff_re")) else None,
+        "geosynchronous_compression": bool(mp.get("geosynchronous_compression")),
+        "bz_nt": round(sw_bz, 2) if sw_bz is not None else None,
+        "speed_kms": round(sw_sp, 1) if sw_sp is not None else None,
+        "density_cm3": round(sw_den, 2) if sw_den is not None else None,
+        "pdyn_npa": round(pdyn, 3) if pdyn is not None else None,
+    }
+
+    spark = snap.get("l1_sparkline") or {}
+    raw_bz = list(spark.get("bz") or ())
+    if not raw_bz:
+        raw_bz = list(((diag.get("chart_series") or {}).get("solar_wind_stack") or {}).get("bz") or ())
+    finite_bz = [round(float(v), 2) for v in raw_bz if is_finite_number(v)]
+    if len(finite_bz) > 24:
+        step_bz = len(finite_bz) / 24.0
+        wake_bz = [finite_bz[min(len(finite_bz) - 1, int(i * step_bz))] for i in range(24)]
+    else:
+        wake_bz = finite_bz
+
     return {
         "reference_time_utc": snap.get("generated_at"),
         "ambient_wind_kms": round(float(ambient_w), 1),
@@ -929,6 +959,8 @@ def _build_cme_ecliptic_payload(snap: Dict[str, Any], diag: Dict[str, Any], evs:
         "huxt_forecast_series": list(huxt.get("forecast_series") or ()),
         "huxt_cme_arrivals": list(huxt.get("cme_arrivals_huxt") or ()),
         "solar_mach": diag.get("solar_mach") or {},
+        "magnetopause": mp_payload,
+        "l1_bz_wake": wake_bz,
         "cmes": cmes_out,
     }
 
@@ -1575,12 +1607,6 @@ def render_html_dashboard(
         f'<div class="card-value">{_esc(eg_val)}</div>'
         f'<p class="muted">{_esc(eg_meta)}</p>'
         f'<p class="muted">1D layered Wait (1954) MT screening &middot; regional INTERMAGNET proxy &middot; Red Sea/Med coasts may amplify E ~2x-5x &middot; excluded from risk weights</p></div>'
-        f'<div class="card"><h3>Science &amp; Open-Source Credits</h3>'
-        f'<p><strong>HUXt</strong> (<a href="https://www.frontiersin.org/journals/physics/articles/10.3389/fphy.2022.1005621/full" target="_blank" rel="noopener noreferrer">Barnard &amp; Owens, 2022, Front. Phys. 10:1005621</a> &middot; <a href="https://github.com/University-of-Reading-Space-Science/HUXt" target="_blank" rel="noopener noreferrer">Univ. of Reading, MIT</a>)</p>'
-        f'<p><strong>Solar-MACH</strong> (<a href="https://doi.org/10.3389/fspas.2022.1058810" target="_blank" rel="noopener noreferrer">Gieseler et al., 2023, Front. Astron. Space Sci. 9:1058810</a> &middot; <a href="https://solar-mach.github.io/" target="_blank" rel="noopener noreferrer">solar-mach.github.io</a>, BSD-3-Clause)</p>'
-        f'<p><strong>CME-Forge</strong> (<a href="https://github.com/talwindersinghphd/CME-Forge" target="_blank" rel="noopener noreferrer">Talwinder Singh, MIT &copy; 2026</a>)</p>'
-        f'<p class="muted">Ecosystem: <a href="https://heliopython.org/pyhc-docs/" target="_blank" rel="noopener noreferrer">PyHC (Python in Heliophysics Community)</a>, SunPy, <code>ndcube</code>. Upstream: Johan von Forstner (<code>gcs_python</code>), NOAA SWPC PyCAT, Morgan et al. (2006) NRGF.</p>'
-        f'<p class="muted">UX inspiration: APMSS, HamDash, Ohio EMA / ArcGIS, SpaceWeatherLive.</p></div>'
     )
     reading_guide_html = (
         '<details class="reading-guide">'
@@ -1770,17 +1796,27 @@ def render_html_dashboard(
         '<div class="plate-header">'
         '<div><strong>Top-View Heliocentric Ecliptic CME &amp; HUXt Solar Wind Propagation</strong>'
         '<span class="muted ecliptic-sub">Analytical Vrsnak Drag-Based Model (21.5 R_sun &rarr; 1 AU) + Barnard &amp; Owens (2022) HUXt wind field + Solar-MACH Parker-spiral connectivity</span></div>'
+        '<div class="ecliptic-head-right">'
+        '<div class="ecliptic-mode-tabs" role="group" aria-label="CME visualization mode">'
+        '<button type="button" class="deck-tab-btn active" data-ecliptic-mode="ecliptic">Ecliptic + N-S</button>'
+        '<button type="button" class="deck-tab-btn" data-ecliptic-mode="magnetosphere">Magnetosphere (Shue)</button>'
+        '<button type="button" class="deck-tab-btn" data-ecliptic-mode="time_distance">Time-Distance</button>'
+        '</div>'
         '<span id="ecliptic-time-readout" class="mono-pill">NOW</span>'
+        '</div>'
         '</div>'
         '<div class="ecliptic-canvas-wrap"><canvas id="cme-ecliptic-canvas" width="900" height="440" aria-label="Top-view Sun-to-Earth CME propagation animation"></canvas></div>'
         '<div class="ecliptic-controls">'
         '<button id="ecliptic-play-btn" type="button" class="btn-pill">Pause</button>'
         '<button id="ecliptic-now-btn" type="button" class="btn-pill">NOW</button>'
+        '<button id="ecliptic-eta-btn" type="button" class="btn-pill">Jump to ETA</button>'
         '<label class="ecliptic-slider-wrap" for="ecliptic-slider"><span>Offset (h)</span>'
         '<input id="ecliptic-slider" type="range" min="-48" max="96" step="0.5" value="0"></label>'
         '<button id="ecliptic-speed-btn" type="button" class="btn-pill">3x</button>'
         '<button id="ecliptic-ensemble-btn" type="button" class="btn-pill">Ensemble: ON</button>'
         '<button id="ecliptic-cone-btn" type="button" class="btn-pill">Front: GCS Cone</button>'
+        '<button id="ecliptic-spirals-btn" type="button" class="btn-pill">Spirals: ON</button>'
+        '<button id="ecliptic-solo-btn" type="button" class="btn-pill">CMEs: All</button>'
         '<span id="ecliptic-status-line" class="muted ecliptic-status">Initializing ecliptic propagation...</span>'
         '</div>'
         '</div>'
