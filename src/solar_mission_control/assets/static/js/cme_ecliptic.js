@@ -723,7 +723,7 @@
   }
 
   function drawTimeDistanceMode(ctx, cssW, cssH, simMs) {
-    const pad = { l: 58, r: 22, t: 28, b: 34 };
+    const pad = { l: 84, r: 22, t: 28, b: 34 };
     const pw = cssW - pad.l - pad.r;
     const ph = cssH - pad.t - pad.b;
     tdBounds = { x: pad.l, y: pad.t, w: pw, h: ph };
@@ -824,7 +824,7 @@
         ctx.beginPath();
         ctx.arc(xFn(hitEarthH), yFn(1.0), 4.5, 0, Math.PI * 2);
         ctx.fill();
-        drawLabelPill(ctx, "+" + hitEarthH.toFixed(0) + "h (" + Math.round(v0) + " km/s)", xFn(hitEarthH), yFn(1.0) - 9, "center", "#fde68a");
+        drawLabelPill(ctx, (hitEarthH >= 0 ? "+" : "") + hitEarthH.toFixed(0) + "h (" + Math.round(v0) + " km/s)", xFn(hitEarthH), yFn(1.0) - 9, "center", "#fde68a");
       }
     });
 
