@@ -80,14 +80,14 @@ _EETC_500KV_LINES: Tuple[Tuple[Tuple[float, float], ...], ...] = (
     ((31.24, 30.05), (32.55, 29.97)),
 )
 
-_EGYPT_MARKERS: Tuple[Tuple[str, float, float], ...] = (
-    ("Alexandria", 29.92, 31.20),
-    ("Cairo / MLT", 31.24, 30.05),
-    ("Suez", 32.55, 29.97),
-    ("Assiut", 31.18, 27.18),
-    ("Luxor", 32.64, 25.69),
-    ("Aswan / ABS", 32.88, 24.09),
-    ("Sharm", 34.33, 27.92),
+_EGYPT_MARKERS: Tuple[Tuple[str, float, float, int, int], ...] = (
+    ("Alexandria", 29.92, 31.20, -34, -16),
+    ("Cairo / MLT", 31.24, 30.05, -70, -6),
+    ("Suez", 32.55, 29.97, 8, -6),
+    ("Assiut", 31.18, 27.18, -44, -6),
+    ("Luxor", 32.64, 25.69, 7, -6),
+    ("Aswan / ABS", 32.88, 24.09, -74, -6),
+    ("Sharm", 34.33, 27.92, 7, -6),
 )
 
 
@@ -367,10 +367,13 @@ def render_egypt_geoelectric_plate(
     for line_pts in _EETC_500KV_LINES:
         draw.line([_xy(lo, la) for lo, la in line_pts], fill=(253, 224, 71), width=2)
 
-    for label, lo, la in _EGYPT_MARKERS:
+    for label, lo, la, dx, dy in _EGYPT_MARKERS:
         mx, my = _xy(lo, la)
         draw.ellipse([mx - 3, my - 3, mx + 3, my + 3], fill=(248, 250, 252), outline=(15, 23, 42))
-        draw.text((mx + 6, my - 6), label, fill=(241, 245, 249))
+        lx, ly = mx + dx, my + dy
+        bbox = draw.textbbox((lx, ly), label)
+        draw.rectangle([bbox[0] - 3, bbox[1] - 1, bbox[2] + 3, bbox[3] + 1], fill=(9, 14, 24))
+        draw.text((lx, ly), label, fill=(241, 245, 249))
 
     # 4. Header & Readout
     st_code = str(assessment.get("station_code") or "?")

@@ -278,7 +278,10 @@
     let earthHitCount = 0;
     let nearestEarthItem = null;
     const activeList = [];
-    const placedLabels = [];
+    const placedLabels = [
+      { x: cx + 1.0 * scalePx, y: cy + 18 },
+      { x: cx + 1.0 * scalePx - 12, y: cy - 38 },
+    ];
     clickableCones = [];
 
     const filteredCmes = earthOnly ? cmes.filter(function (c) { return !!c.is_earth_directed; }) : cmes;
@@ -371,12 +374,12 @@
       if (Math.abs(lx - exPos) < 62 && Math.abs(ly - (cy + 18)) < 16) {
         ly = ly <= cy ? cy - 16 : cy + 32;
       }
-      for (let attempt = 0; attempt < 4; attempt++) {
+      for (let attempt = 0; attempt < 6; attempt++) {
         const hit = placedLabels.some(function (pt) {
-          return Math.abs(pt.x - lx) < 54 && Math.abs(pt.y - ly) < 13;
+          return Math.abs(pt.x - lx) < 76 && Math.abs(pt.y - ly) < 16;
         });
         if (!hit) break;
-        ly += attempt % 2 === 0 ? -14 : 14;
+        ly += (attempt % 2 === 0 ? -16 : 16) * (1 + Math.floor(attempt / 2));
       }
       placedLabels.push({ x: lx, y: ly });
       drawLabelPill(ctx, Math.round(v0) + " km/s", lx, ly, lAlign, isEarth ? "#fde68a" : "#bae6fd");
@@ -490,7 +493,17 @@
         ctx.beginPath();
         ctx.arc(bx, by, 3.8, 0, Math.PI * 2);
         ctx.fill();
-        drawLabelPill(ctx, sc.id, bx + 6, by + 3, "left", col);
+        const scX = bx + 6;
+        let scY = by + 3;
+        for (let attempt = 0; attempt < 4; attempt++) {
+          const hit = placedLabels.some(function (pt) {
+            return Math.abs(pt.x - scX) < 68 && Math.abs(pt.y - scY) < 14;
+          });
+          if (!hit) break;
+          scY += (attempt % 2 === 0 ? -14 : 14) * (1 + Math.floor(attempt / 2));
+        }
+        placedLabels.push({ x: scX, y: scY });
+        drawLabelPill(ctx, sc.id, scX, scY, "left", col);
       }
     });
     if (Number.isFinite(Number(solarMach.reference_lon_deg))) {
